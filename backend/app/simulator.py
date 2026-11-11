@@ -108,9 +108,12 @@ class Simulator:
             await handle_message(f"iot/device/{room.id}/telemetry", json.dumps(payload).encode(), self.session_factory)
         self._ticks += 1
         if self._ticks % 50 == 0:
-            with self.session_factory() as db:
-                for room in self.rooms:
-                    SensorReadings.prune(db, room.id)
+            def _prune() -> None:
+                with self.session_factory() as db:
+                    for room in self.rooms:
+                        SensorReadings.prune(db, room.id)
+
+            await asyncio.to_thread(_prune)
 
     async def _run(self) -> None:
         interval, speed = settings.SIM_INTERVAL_SECONDS, settings.SIM_SPEED

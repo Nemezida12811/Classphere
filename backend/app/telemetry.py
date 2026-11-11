@@ -1,5 +1,6 @@
 """Telemetry processing: parse -> validate -> convert raw ADC values -> store.
 Fed by MQTT (real devices) or by app.simulator (no hardware)."""
+import asyncio
 import json
 import logging
 import math
@@ -117,9 +118,12 @@ async def handle_message(topic: str, raw: bytes, session_factory=SessionLocal) -
 
     telemetry = convert_units(telemetry)
     telemetry["timestamp"] = datetime.fromtimestamp(telemetry["timestamp_ms"] / 1000, tz=timezone.utc)
-    try:
+    def _save() -> None:
         with session_factory() as db:
             SensorReadings.save(db, device_id, telemetry)
+
+    try:
+        await asyncio.to_thread(_save)  # blocking DB I/O must not freeze the event loop
         log.info("✅ Saved telemetry for %s", device_id)
     except Exception:
         log.exception("❌ Failed to save telemetry for %s", device_id)
