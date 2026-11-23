@@ -4,16 +4,16 @@ The core of the system, providing user authentication and location management fo
 
 ## Technology Stack
 
-- **Language:** Python 3.11+
-- **Framework:** FastAPI
-- **ORM:** SQLAlchemy 2.0
-- **Validation:** Pydantic v2
-- **Authentication:** JWT (JSON Web Tokens) + Bcrypt
-- **Database:** SQLite (default for local development) or PostgreSQL (for Docker)
+- **Language**: Python 3.11+
+- **Framework**: FastAPI
+- **ORM**: SQLAlchemy 2.0
+- **Validation**: Pydantic v2
+- **Authentication**: JWT (JSON Web Tokens) + Bcrypt
+- **Database**: SQLite (default for local development) or PostgreSQL (for Docker)
 
 ---
 
-## Quick Start (Local Development)
+## Quick Local Setup
 
 1. Create and activate a virtual environment:
 
@@ -33,93 +33,57 @@ The core of the system, providing user authentication and location management fo
    pip install -r requirements.txt
    ```
 
-3. Create a `.env` file (you can copy the example configuration):
+3. Create a `.env` file (you can copy the example):
 
    ```bash
    cp .env.example .env
    ```
 
-4. Start the development server (port **3001** is expected by the frontend):
+4. Start the development server (port **3001** — expected by the frontend):
 
    ```bash
    python -m app
-   # Alternatively:
-   uvicorn app.main:app --reload --port 3001
+   # or: uvicorn app.main:app --reload --port 3001
    ```
 
-The server will be available at:
+The server will be available at: `http://localhost:3001`
 
-- API: `http://localhost:3001`
-- Swagger documentation: `http://localhost:3001/docs`
+Automatic Swagger documentation: `http://localhost:3001/docs`
 
-> The existing database (including user accounts and locations) is automatically updated on startup by adding the `locations.admin_id` column. Legacy locations without an owner remain in the database and can still be accessed by ID, but are not displayed in the frontend location list.
+> If the `school_env.db` database file is left over from an older version, delete it. A new `admin_id` column has been added to the `locations` table, and `create_all` does not modify existing tables.
 
 ---
 
 ## Running Without Physical Devices (Backend + Frontend)
 
-Set `SIMULATE_DEVICE=true` in the `.env` file (already enabled in `.env.example`).
-
-In this mode, the backend automatically generates telemetry for three rooms (`school-day`, `comfortable`, and `stuffy`) using the same format as the device firmware (ISO timestamps and raw 16-bit ADC values).
-
-The generated data goes through the same processing pipeline as MQTT telemetry. **No MQTT broker is required.**
+Set `SIMULATE_DEVICE=true` in the `.env` file (this is already configured in `.env.example`). The backend will automatically generate telemetry for 3 rooms (`school-day`, `comfortable`, `stuffy`) in the same format as the device firmware (ISO timestamps, raw 16-bit ADC values) and process it through the same pipeline as MQTT data — **no MQTT broker is required**.
 
 ```bash
-# Terminal 1 - Backend
-cd backend
-python -m app
+# Terminal 1
+cd backend && python -m app
 
-# Terminal 2 - Frontend
-cd frontend/client
-npm install
-npm run dev
+# Terminal 2
+cd frontend/client && npm install && npm run dev
 ```
 
-1. Get the list of simulated device IDs:
+1. Get the list of simulated device IDs: `GET http://localhost:3001/api/simulator/devices`  
+   (The IDs are also printed in the backend console; they are stable, e.g. `com-0a6085b9ed2396e6-fort`).
+2. In the frontend: register → create a location → select **Add room** → enter the device ID.
+3. Simulation speed can be configured using `SIM_INTERVAL_SECONDS` (measurement interval) and `SIM_SPEED` (1 second of real time = N seconds of simulated time).
 
-   `GET http://localhost:3001/api/simulator/devices`
+For real devices via MQTT, set `MQTT_URL=mqtt://host:1883` (requires the `paho-mqtt` dependency).
 
-   The IDs are also printed in the backend console. Device IDs are stable (e.g. `com-0a6085b9ed2396e6-fort`).
-
-2. In the frontend:
-   - Register an account.
-   - Create a location.
-   - Select **Add room**.
-   - Enter the simulated device ID.
-
-3. Simulation speed can be configured using:
-   - `SIM_INTERVAL_SECONDS` — interval between measurements.
-   - `SIM_SPEED` — number of simulated seconds per one real second.
-
-### Connecting Physical Devices via MQTT
-
-To connect real devices, configure the MQTT broker URL:
-
-```env
-MQTT_URL=mqtt://host:1883
-```
-
-The `paho-mqtt` dependency is required.
-
-### Comfort Recommendations
-
-Recommendations available at `/api/comfort/{id}/recommendations` are generated using a rule-based system, without OpenAI.
+Recommendations at `/api/comfort/{id}/recommendations` are generated using rule-based logic (without OpenAI).
 
 ---
 
 ## Running with Docker Compose
 
-Start the application using:
-
 ```bash
 docker compose up --build
 ```
 
-The backend will be available at:
-
-`http://localhost:3001`
-
-The device simulator is enabled by default in `docker-compose.yml`.
+The backend will be available at `http://localhost:3001` (the simulator is enabled in `docker-compose.yml`).
 
 ---
 
@@ -127,78 +91,79 @@ The device simulator is enabled by default in `docker-compose.yml`.
 
 ### Frontend API (`/api/...`)
 
-Responses follow a consistent format:
+Responses use the format `{"success": true, "data": ...}`. Errors use `{"success": false, "error": "..."}`.
 
-**Success:**
-
-```json
-{
-  "success": true,
-  "data": {}
-}
-```
-
-**Error:**
-
-```json
-{
-  "success": false,
-  "error": "Error message"
-}
-```
-
-#### Authentication
-
-| Method | Endpoint | Description |
-|---|---|---|
-| POST | `/api/auth/register` | Register a new user |
-| POST | `/api/auth/login` | Log in (`email`, `password`) |
-| POST | `/api/auth/logout` | Log out |
-| GET | `/api/auth/me` | Get the current authenticated user |
-
-#### Locations
-
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/api/locations` | Get all locations |
-| POST | `/api/locations` | Create a location |
-| GET | `/api/locations/{id}` | Get a location by ID |
-| PATCH | `/api/locations/{id}` | Update a location |
-| DELETE | `/api/locations/{id}` | Delete a location |
-| POST | `/api/locations/{id}/users` | Add a user to a location |
-| DELETE | `/api/locations/{id}/users/{userId}` | Remove a user from a location |
-
-#### Devices and Comfort Monitoring
-
-| Method | Endpoint | Description |
-|---|---|---|
-| POST | `/api/locations/{id}/devices` | Add a device to a location |
-| PATCH | `.../devices/{deviceId}/hide` | Hide a device |
-| PATCH | `.../devices/{deviceId}/show` | Show a device |
-| DELETE | `.../devices/{deviceId}` | Remove a device |
-| GET | `/api/comfort/{deviceId}` | Get comfort data |
-| GET | `/api/comfort/{deviceId}/recommendations` | Get comfort recommendations |
-| GET | `/api/comfort/{deviceId}/sensors` | Get sensor measurements |
-| GET | `/api/simulator/devices` | Get simulated device IDs |
-
----
+- `POST /api/auth/register`, `POST /api/auth/login` (JSON `{email, password}`), `POST /api/auth/logout`, `GET /api/auth/me`
+- `GET|POST /api/locations`, `GET|PATCH|DELETE /api/locations/{id}`
+- `POST /api/locations/{id}/users`, `DELETE /api/locations/{id}/users/{userId}`
+- `POST /api/locations/{id}/devices`, `PATCH .../devices/{deviceId}/hide|show`, `DELETE .../devices/{deviceId}`
+- `GET /api/comfort/{deviceId}`, `/api/comfort/{deviceId}/recommendations`, `/api/comfort/{deviceId}/sensors`
+- `GET /api/comfort/{deviceId}/history` — measurement history for charts (see below)
+- `GET /api/simulator/devices`
 
 ### Classic REST API (`/api/v1`)
 
 #### Authentication (`/api/v1/auth`)
 
-| Method | Endpoint | Description |
-|---|---|---|
-| POST | `/api/v1/auth/register` | Register a new user |
-| POST | `/api/v1/auth/login` | Log in and obtain a JWT token |
-| GET | `/api/v1/auth/me` | Get information about the currently authenticated user |
+- `POST /api/v1/auth/register` — register a new user
+- `POST /api/v1/auth/login` — log in and obtain a JWT token
+- `GET /api/v1/auth/me` — retrieve information about the currently authenticated user
 
-#### Locations / Classrooms (`/api/v1/locations`)
+#### Locations / Rooms (`/api/v1/locations`)
 
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/api/v1/locations/` | Get all locations |
-| POST | `/api/v1/locations/` | Create a new location (authentication required) |
-| GET | `/api/v1/locations/{id}` | Get a location by ID |
-| PUT | `/api/v1/locations/{id}` | Update a location (authentication required) |
-| DELETE | `/api/v1/locations/{id}` | Delete a location (authentication required) |
+- `GET /api/v1/locations/` — retrieve a list of all locations
+- `POST /api/v1/locations/` — create a new location (authentication required)
+- `GET /api/v1/locations/{id}` — retrieve a location by ID
+- `PUT /api/v1/locations/{id}` — update location details (authentication required)
+- `DELETE /api/v1/locations/{id}` — delete a location (authentication required)
+
+---
+
+## Measurement History
+
+Each measurement (received via MQTT or generated by the simulator) is stored as a separate row in the `sensor_readings` table (with an index on `device_id + timestamp`).
+
+Records older than `HISTORY_RETENTION_DAYS` (30 days by default; `0` means keep all records) are deleted by a background task at startup and every hour.
+
+`GET /api/comfort/{deviceId}/history?hours=24&points=200` (or `?start=ISO&end=ISO`):
+
+```json
+{
+  "deviceId": "com-…-fort",
+  "from": "…Z",
+  "to": "…Z",
+  "count": 530,
+  "bucketSeconds": 1728,
+  "units": {
+    "temperature": "°C",
+    "...": "..."
+  },
+  "stats": {
+    "temperature": {
+      "min": 18.8,
+      "max": 24.3,
+      "avg": 21.5
+    },
+    "...": {}
+  },
+  "points": [
+    {
+      "timestamp": "…Z",
+      "temperature": 21.7,
+      "humidity": 48.2,
+      "gas": 640,
+      "light": 512.3,
+      "sound": 47,
+      "comfortIndex": 92
+    }
+  ]
+}
+```
+
+- `hours` — maximum 2160 (90 days); `points` — 10–1000.
+- If the number of measurements in the selected period exceeds `points`, they are averaged in SQL over equal time intervals (`bucketSeconds`). The `comfortIndex` for each point is calculated from the averaged values.
+- `stats` — minimum, maximum, and average values calculated from all raw measurements within the selected period.
+
+On the frontend, this is displayed as a chart on the room page: `frontend/client/src/components/HistoryChart.tsx`.
+
+Available periods: 1 hour / 24 hours / 7 days / 30 days. Users can select a metric, and gaps in the chart line indicate periods when the device did not send any data.
