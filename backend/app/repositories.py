@@ -86,7 +86,7 @@ class LocationRepository:
 
 
 # ==================== SENSOR READINGS / DEVICES ====================
-from datetime import timezone  # noqa: E402
+from datetime import datetime, timezone  # noqa: E402
 from app.db import Device, SensorReading  # noqa: E402
 
 UNIT_DEFAULTS = {"temperature": "°C", "humidity": "%", "gas": "ppm", "light": "lx", "sound": "dB"}
@@ -132,16 +132,8 @@ class SensorReadings:
         }
 
     @staticmethod
-    def prune(db: Session, device_id: str, keep: int = 500) -> None:
-        """Keep only the newest `keep` readings of the device (the simulator writes continuously)."""
-        ids = (
-            db.query(SensorReading.id)
-            .filter(SensorReading.device_id == device_id)
-            .order_by(SensorReading.id.desc())
-            .offset(keep).limit(1).first()
-        )
-        if ids:
-            db.query(SensorReading).filter(
-                SensorReading.device_id == device_id, SensorReading.id <= ids[0]
-            ).delete(synchronize_session=False)
-            db.commit()
+    def purge_older_than(db: Session, cutoff: datetime) -> int:
+        """Delete readings older than `cutoff` (naive UTC). Returns the number of deleted rows."""
+        deleted = db.query(SensorReading).filter(SensorReading.timestamp < cutoff).delete(synchronize_session=False)
+        db.commit()
+        return deleted
