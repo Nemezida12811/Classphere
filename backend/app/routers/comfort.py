@@ -37,8 +37,13 @@ def get_recommendations(device_id: str, db: Session = Depends(get_db)):
 
 
 @router.get("/{device_id}/sensors")
-def get_sensor_data(device_id: str, db: Session = Depends(get_db)):
-    latest = SensorReadings.find_latest(db, device_id)
+def get_sensor_data(
+    device_id: str,
+    location_id: int | None = Query(None, alias="locationId",
+                                    description="Location (room) whose name/hidden flag to return"),
+    db: Session = Depends(get_db),
+):
+    latest = SensorReadings.find_latest(db, device_id, location_id)
     if not latest:
         raise EntityNotFoundException("No sensor data found for this device")
     return ok({

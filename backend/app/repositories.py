@@ -87,7 +87,7 @@ class LocationRepository:
 
 # ==================== SENSOR READINGS / DEVICES ====================
 from datetime import datetime, timezone  # noqa: E402
-from app.db import Device, SensorReading  # noqa: E402
+from app.db import LocationDevice, SensorReading  # noqa: E402
 
 UNIT_DEFAULTS = {"temperature": "°C", "humidity": "%", "gas": "ppm", "light": "lx", "sound": "dB"}
 
@@ -113,7 +113,9 @@ class SensorReadings:
         return db.query(SensorReading.id).filter(SensorReading.device_id == device_id).first() is not None
 
     @staticmethod
-    def find_latest(db: Session, device_id: str) -> Optional[dict]:
+    def find_latest(db: Session, device_id: str, location_id: Optional[int] = None) -> Optional[dict]:
+        """Latest reading of a device. `name`/`hidden` come from its placement in `location_id`;
+        without it they are taken from the placement only when the device is in exactly one location."""
         row = (
             db.query(SensorReading)
             .filter(SensorReading.device_id == device_id)
@@ -122,7 +124,11 @@ class SensorReadings:
         )
         if not row:
             return None
-        device = db.query(Device).filter(Device.id == device_id).first()
+        placements = db.query(LocationDevice).filter(LocationDevice.device_id == device_id)
+        if location_id is not None:
+            placements = placements.filter(LocationDevice.location_id == location_id)
+        found = placements.limit(2).all()
+        device = found[0] if len(found) == 1 else None
         units = {**UNIT_DEFAULTS, **{k: v for k, v in (row.units or {}).items() if v}}
         return {
             "temperature": row.temperature, "humidity": row.humidity, "gas": row.gas,

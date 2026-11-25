@@ -125,6 +125,60 @@ def test_locations_and_devices(env):
     assert c.get("/api/auth/me", headers=A).json()["data"]["ownedLocationIds"] == []
 
 
+def test_one_device_in_several_locations(env):
+    c, factory = env
+    a, b = register(c, "anna", "a@x.sk"), register(c, "boris", "b@x.sk")
+    A, B = hdr(a["token"]), hdr(b["token"])
+    l1 = c.post("/api/locations", json={"name": "Lab"}, headers=A).json()["data"]["id"]
+    l2 = c.post("/api/locations", json={"name": "Office"}, headers=A).json()["data"]["id"]
+    l3 = c.post("/api/locations", json={"name": "Gym"}, headers=B).json()["data"]["id"]
+    telemetry(factory, "dev1")
+
+    assert c.post(f"/api/locations/{l1}/devices", json={"deviceId": "dev1", "name": "Lab room"}, headers=A).status_code == 201
+    assert c.post(f"/api/locations/{l2}/devices", json={"deviceId": "dev1", "name": "Office room"}, headers=A).status_code == 201
+    assert c.post(f"/api/locations/{l3}/devices", json={"deviceId": "dev1"}, headers=B).status_code == 201  # other owner too
+    assert c.post(f"/api/locations/{l1}/devices", json={"deviceId": "dev1"}, headers=A).status_code == 409  # once per location
+    for lid in (l1, l2, l3):
+        assert c.get(f"/api/locations/{lid}").json()["data"]["deviceIds"] == ["dev1"]
+    assert c.get(f"/api/locations/{l1}").json()["data"]["devices"] == [{"deviceId": "dev1", "name": "Lab room", "hidden": False}]
+
+    # name and visibility are per location
+    assert c.patch(f"/api/locations/{l1}/devices/dev1/hide", headers=A).status_code == 200
+    s1 = c.get(f"/api/comfort/dev1/sensors?locationId={l1}").json()["data"]
+    s2 = c.get(f"/api/comfort/dev1/sensors?locationId={l2}").json()["data"]
+    assert (s1["name"], s1["hidden"]) == ("Lab room", True)
+    assert (s2["name"], s2["hidden"]) == ("Office room", False)
+    assert s1["latestReading"] == s2["latestReading"]  # same telemetry
+    assert c.get("/api/comfort/dev1/sensors").json()["data"]["name"] == ""  # ambiguous without locationId
+
+    # removing from one location keeps the others and the data
+    assert c.delete(f"/api/locations/{l1}/devices/dev1", headers=A).status_code == 200
+    assert c.get(f"/api/locations/{l1}").json()["data"]["deviceIds"] == []
+    assert c.get(f"/api/locations/{l2}").json()["data"]["deviceIds"] == ["dev1"]
+    assert c.delete(f"/api/locations/{l2}", headers=A).status_code == 200
+    assert c.get(f"/api/locations/{l3}").json()["data"]["deviceIds"] == ["dev1"]
+    assert c.get("/api/comfort/dev1/sensors").json()["data"]["latestReading"]["gas"] == 5100
+
+
+def test_legacy_devices_table_is_migrated(tmp_path, monkeypatch):
+    from sqlalchemy import create_engine, inspect, text
+    import app.db as dbm
+    engine = create_engine(f"sqlite:///{(tmp_path / 'old.db').as_posix()}")
+    with engine.begin() as conn:
+        conn.execute(text("CREATE TABLE devices (id VARCHAR(64) PRIMARY KEY, name VARCHAR(100), "
+                          "hidden BOOLEAN NOT NULL, location_id INTEGER, created_at DATETIME)"))
+        conn.execute(text("INSERT INTO devices VALUES ('d1', 'Old room', 1, 7, '2025-01-01 00:00:00'), "
+                          "('d2', NULL, 0, NULL, '2025-01-01 00:00:00')"))
+    monkeypatch.setattr(dbm, "engine", engine)
+    dbm.init_db()
+    dbm.init_db()  # idempotent
+    assert "devices" not in inspect(engine).get_table_names()
+    with engine.connect() as conn:
+        rows = conn.execute(text("SELECT location_id, device_id, name, hidden FROM location_devices")).all()
+    assert [tuple(r) for r in rows] == [(7, "d1", "Old room", 1)]
+    engine.dispose()
+
+
 def test_simulator_feeds_the_same_pipeline(env):
     c, factory = env
     sim = Simulator(session_factory=factory)

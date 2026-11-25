@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import Generator
-from sqlalchemy import create_engine, Column, Integer, String, Boolean, DateTime, Text, Float, ForeignKey, JSON, Index
+from sqlalchemy import create_engine, inspect, text, Column, Integer, String, Boolean, DateTime, Text, Float, ForeignKey, JSON, Index
 from sqlalchemy.orm import declarative_base, sessionmaker, Session
 from app.config import settings
 
@@ -53,14 +53,15 @@ class LocationMember(Base):
     user_id = Column(Integer, ForeignKey("users.id"), primary_key=True)
 
 
-class Device(Base):
-    """A room/device attached to a location. `id` is the device id from telemetry (com-<hex>-fort)."""
-    __tablename__ = "devices"
+class LocationDevice(Base):
+    """A room: a device placed in a location. One device (id from telemetry, com-<hex>-fort) can be placed
+    in several locations; each placement has its own display name and visibility."""
+    __tablename__ = "location_devices"
 
-    id = Column(String(64), primary_key=True)
+    location_id = Column(Integer, ForeignKey("locations.id"), primary_key=True)
+    device_id = Column(String(64), primary_key=True, index=True)
     name = Column(String(100), nullable=True)
     hidden = Column(Boolean, default=False, nullable=False)
-    location_id = Column(Integer, ForeignKey("locations.id"), nullable=True, index=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
@@ -97,3 +98,18 @@ def init_db() -> None:
     # create_all does not add new indexes to tables that already exist (old school_env.db)
     for index in SensorReading.__table__.indexes:
         index.create(bind=engine, checkfirst=True)
+    _migrate_legacy_devices()
+
+
+def _migrate_legacy_devices() -> None:
+    """Old schema: table `devices` (one location per device). Copy its rows to `location_devices`, then drop it."""
+    if "devices" not in inspect(engine).get_table_names():
+        return
+    with engine.begin() as conn:
+        conn.execute(text(
+            "INSERT INTO location_devices (location_id, device_id, name, hidden, created_at) "
+            "SELECT d.location_id, d.id, d.name, d.hidden, d.created_at FROM devices d "
+            "WHERE d.location_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM location_devices ld "
+            "WHERE ld.location_id = d.location_id AND ld.device_id = d.id)"
+        ))
+        conn.execute(text("DROP TABLE devices"))

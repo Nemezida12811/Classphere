@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.db import Device, Location, LocationMember, User, get_db
+from app.db import Location, LocationDevice, LocationMember, User, get_db
 from app.errors import ConflictException, EntityNotFoundException, ForbiddenException, iso, ok
 from app.repositories import SensorReadings
 from app.security import get_current_user
@@ -30,13 +30,15 @@ class DeviceIn(BaseModel):
 def _serialize(db: Session, loc: Location) -> dict:
     members = [m.user_id for m in db.query(LocationMember).filter(LocationMember.location_id == loc.id)]
     user_ids = list(dict.fromkeys(([loc.admin_id] if loc.admin_id else []) + members))
-    devices = [d.id for d in db.query(Device).filter(Device.location_id == loc.id).order_by(Device.created_at)]
+    devices = (db.query(LocationDevice).filter(LocationDevice.location_id == loc.id)
+               .order_by(LocationDevice.created_at, LocationDevice.device_id).all())
     return {
         "id": str(loc.id),
         "name": loc.name,
         "adminId": str(loc.admin_id) if loc.admin_id else "",
         "userIds": [str(i) for i in user_ids],
-        "deviceIds": devices,
+        "deviceIds": [d.device_id for d in devices],
+        "devices": [{"deviceId": d.device_id, "name": d.name or "", "hidden": bool(d.hidden)} for d in devices],
         "createdAt": iso(loc.created_at),
     }
 
@@ -55,8 +57,9 @@ def _get_admin_location(db: Session, location_id: int, user: User) -> Location:
     return loc
 
 
-def _get_device(db: Session, loc: Location, device_id: str) -> Device:
-    dev = db.query(Device).filter(Device.id == device_id, Device.location_id == loc.id).first()
+def _get_device(db: Session, loc: Location, device_id: str) -> LocationDevice:
+    dev = db.query(LocationDevice).filter(
+        LocationDevice.device_id == device_id, LocationDevice.location_id == loc.id).first()
     if not dev:
         raise EntityNotFoundException("Device not found in this location")
     return dev
@@ -110,7 +113,7 @@ def rename_location(location_id: int, body: LocationIn, user: User = Depends(get
 def delete_location(location_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     loc = _get_admin_location(db, location_id, user)
     db.query(LocationMember).filter(LocationMember.location_id == loc.id).delete(synchronize_session=False)
-    db.query(Device).filter(Device.location_id == loc.id).delete(synchronize_session=False)
+    db.query(LocationDevice).filter(LocationDevice.location_id == loc.id).delete(synchronize_session=False)
     db.delete(loc)
     db.commit()
     return ok({"message": "Location deleted"})
@@ -162,16 +165,12 @@ def add_device(location_id: int, body: DeviceIn, user: User = Depends(get_curren
     device_id = body.deviceId.strip()
     if not SensorReadings.exists(db, device_id):
         raise EntityNotFoundException("Device not found: no telemetry received from it yet")
-    dev = db.query(Device).filter(Device.id == device_id).first()
-    if dev and dev.location_id is not None:
-        raise ConflictException(
-            "Device is already added to this location" if dev.location_id == loc.id
-            else "Device is already added to another location")
+    # The same device may be placed in several locations, but only once per location.
+    if db.query(LocationDevice).filter(
+            LocationDevice.location_id == loc.id, LocationDevice.device_id == device_id).first():
+        raise ConflictException("Device is already added to this location")
     name = (body.name or "").strip() or None
-    if dev:
-        dev.location_id, dev.name = loc.id, name
-    else:
-        db.add(Device(id=device_id, name=name, location_id=loc.id))
+    db.add(LocationDevice(location_id=loc.id, device_id=device_id, name=name))
     db.commit()
     return ok({"message": "Device added to location"})
 
@@ -197,6 +196,7 @@ def show_device(location_id: int, device_id: str, user: User = Depends(get_curre
 @router.delete("/{location_id}/devices/{device_id}")
 def remove_device(location_id: int, device_id: str, user: User = Depends(get_current_user),
                   db: Session = Depends(get_db)):
+    """Removes the device from this location only; its other locations and its telemetry stay."""
     dev = _get_device(db, _get_admin_location(db, location_id, user), device_id)
     db.delete(dev)
     db.commit()
