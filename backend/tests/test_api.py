@@ -179,6 +179,51 @@ def test_legacy_devices_table_is_migrated(tmp_path, monkeypatch):
     engine.dispose()
 
 
+def test_new_locations_get_random_access_codes(env):
+    import re
+    from app.db import ACCESS_CODE_ALPHABET, ACCESS_CODE_LENGTH
+    c, factory = env
+    a, b = register(c, "anna", "a@x.sk"), register(c, "boris", "b@x.sk")
+    A, B = hdr(a["token"]), hdr(b["token"])
+    ids = [c.post("/api/locations", json={"name": f"L{i}"}, headers=A).json()["data"]["id"] for i in range(5)]
+    pattern = re.compile(f"^[{ACCESS_CODE_ALPHABET}]{{{ACCESS_CODE_LENGTH}}}$")
+    assert all(pattern.match(i) for i in ids) and len(set(ids)) == 5
+    assert "1" not in ids  # not sequential
+
+    lid = ids[0]
+    assert c.get(f"/api/locations/{lid}").json()["data"]["id"] == lid
+    assert c.get(f"/api/locations/{lid.lower()}").status_code == 200  # case-insensitive
+    assert c.get("/api/locations/1").status_code == 404                # internal id is not accepted
+    assert c.get("/api/auth/me", headers=A).json()["data"]["ownedLocationIds"] == ids
+
+    # join by code, devices and sensors?locationId= work with the code
+    assert c.post(f"/api/locations/{lid}/users", json={"targetUserId": b["user"]["id"]}, headers=B).status_code == 200
+    assert c.get("/api/auth/me", headers=B).json()["data"]["accessibleLocationIds"] == [lid]
+    telemetry(factory, "dev1")
+    assert c.post(f"/api/locations/{lid}/devices", json={"deviceId": "dev1", "name": "R1"}, headers=A).status_code == 201
+    assert c.get(f"/api/comfort/dev1/sensors?locationId={lid}").json()["data"]["name"] == "R1"
+    assert c.get("/api/comfort/dev1/sensors?locationId=NOPE").status_code == 404
+    assert c.delete(f"/api/locations/{lid}", headers=A).status_code == 200
+
+
+def test_existing_locations_keep_their_ids(tmp_path, monkeypatch):
+    from sqlalchemy import create_engine, inspect, text
+    import app.db as dbm
+    engine = create_engine(f"sqlite:///{(tmp_path / 'old.db').as_posix()}")
+    with engine.begin() as conn:  # `locations` as it was before public_id
+        conn.execute(text("CREATE TABLE locations (id INTEGER PRIMARY KEY, name VARCHAR(100) NOT NULL, "
+                          "building VARCHAR(50) NOT NULL, floor INTEGER NOT NULL, description TEXT, "
+                          "is_active BOOLEAN, created_at DATETIME, admin_id INTEGER)"))
+        conn.execute(text("INSERT INTO locations (id, name, building, floor) VALUES (1, 'A', 'Main', 1), (2, 'B', 'Main', 1)"))
+    monkeypatch.setattr(dbm, "engine", engine)
+    dbm.init_db()
+    dbm.init_db()  # idempotent
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT id, public_id FROM locations ORDER BY id")).all() == [(1, "1"), (2, "2")]
+    assert any(ix["unique"] and ix["column_names"] == ["public_id"] for ix in inspect(engine).get_indexes("locations"))
+    engine.dispose()
+
+
 def test_simulator_feeds_the_same_pipeline(env):
     c, factory = env
     sim = Simulator(session_factory=factory)

@@ -1,3 +1,4 @@
+import secrets
 from datetime import datetime
 from typing import Generator
 from sqlalchemy import create_engine, inspect, text, Column, Integer, String, Boolean, DateTime, Text, Float, ForeignKey, JSON, Index
@@ -31,6 +32,15 @@ class User(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
+# Access codes: no 0/O and 1/I/L so they are easy to read and type; 32^10 ~ 10^15 combinations.
+ACCESS_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+ACCESS_CODE_LENGTH = 10
+
+
+def new_access_code() -> str:
+    return "".join(secrets.choice(ACCESS_CODE_ALPHABET) for _ in range(ACCESS_CODE_LENGTH))
+
+
 class Location(Base):
     __tablename__ = "locations"
 
@@ -43,6 +53,9 @@ class Location(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
     # Owner of the location (set by the /api/locations endpoints used by the frontend)
     admin_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
+    # Public id / access code shown to users (URLs, "join by id"). The integer `id` stays internal (FKs).
+    # New locations get a random code; locations created before this column existed keep str(id).
+    public_id = Column(String(16), unique=True, index=True, nullable=False, default=new_access_code)
 
 
 class LocationMember(Base):
@@ -99,6 +112,7 @@ def init_db() -> None:
     for index in SensorReading.__table__.indexes:
         index.create(bind=engine, checkfirst=True)
     _migrate_legacy_devices()
+    _add_location_public_id()
 
 
 def _migrate_legacy_devices() -> None:
@@ -113,3 +127,15 @@ def _migrate_legacy_devices() -> None:
             "WHERE ld.location_id = d.location_id AND ld.device_id = d.id)"
         ))
         conn.execute(text("DROP TABLE devices"))
+
+
+def _add_location_public_id() -> None:
+    """Old schema: `locations` without `public_id`. Add it and keep the old ids valid (public_id = str(id))."""
+    columns = {c["name"] for c in inspect(engine).get_columns("locations")}
+    if "public_id" not in columns:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE locations ADD COLUMN public_id VARCHAR(16)"))
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE locations SET public_id = CAST(id AS VARCHAR(16)) WHERE public_id IS NULL"))
+    for index in Location.__table__.indexes:
+        index.create(bind=engine, checkfirst=True)

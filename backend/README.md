@@ -116,6 +116,15 @@ Telemetry and history are shared by the device.
 
 The old `devices` table is migrated to `location_devices` automatically on startup, so there is no need to delete `school_env.db`.
 
+## Location access codes
+The location `id` returned by the API (and used in URLs and "join by id") is a random access code such as
+`MKQ2EKYW8P`: 10 characters from `A–Z` and `2–9` without the look-alikes `0/O`, `1/I/L` (~10^15 combinations),
+generated with `secrets`. Codes are matched case-insensitively. Internally locations keep an integer primary key
+(column `public_id` holds the code).
+
+Locations created before this change keep their old ids (`public_id = "1"`, `"2"`, …), so existing links still work;
+only new locations get random codes. The column is added automatically on startup.
+
 ## Measurement history
 Each measurement (MQTT or simulator) is stored as a separate row in the `sensor_readings` table
 (index `device_id + timestamp`). Records older than `HISTORY_RETENTION_DAYS` (default 30, `0` keeps

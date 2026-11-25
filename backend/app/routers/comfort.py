@@ -39,11 +39,18 @@ def get_recommendations(device_id: str, db: Session = Depends(get_db)):
 @router.get("/{device_id}/sensors")
 def get_sensor_data(
     device_id: str,
-    location_id: int | None = Query(None, alias="locationId",
-                                    description="Location (room) whose name/hidden flag to return"),
+    location_id: str | None = Query(None, alias="locationId",
+                                    description="Location id (access code) whose name/hidden flag to return"),
     db: Session = Depends(get_db),
 ):
-    latest = SensorReadings.find_latest(db, device_id, location_id)
+    loc_pk = None
+    if location_id:
+        from .frontend_locations import find_location
+        loc = find_location(db, location_id)
+        if not loc:
+            raise EntityNotFoundException("Location not found")
+        loc_pk = loc.id
+    latest = SensorReadings.find_latest(db, device_id, loc_pk)
     if not latest:
         raise EntityNotFoundException("No sensor data found for this device")
     return ok({
