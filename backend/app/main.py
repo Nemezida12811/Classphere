@@ -17,6 +17,7 @@ from app.routers.comfort import router as comfort_router
 from app.routers.frontend_auth import router as frontend_auth_router
 from app.routers.frontend_locations import router as frontend_locations_router
 from app.routers.locations import router as locations_router
+from app.history import retention_loop
 from app.simulator import simulator
 from app.telemetry import handle_message
 
@@ -27,6 +28,7 @@ log = logging.getLogger("app")
 async def lifespan(app: FastAPI):
     # Startup: ensure tables exist
     init_db()
+    retention_task = asyncio.create_task(retention_loop()) if settings.HISTORY_RETENTION_DAYS > 0 else None
     if settings.SIMULATE_DEVICE:
         await simulator.start()  # fake devices, no MQTT broker / hardware needed
     if settings.mqtt_url:  # real devices via MQTT (optional)
@@ -34,6 +36,8 @@ async def lifespan(app: FastAPI):
         mqtt_client.initialize(asyncio.get_running_loop(), handle_message)
     yield
     # Shutdown
+    if retention_task:
+        retention_task.cancel()
     await simulator.stop()
     if settings.mqtt_url:
         from app.mqtt_client import mqtt_client

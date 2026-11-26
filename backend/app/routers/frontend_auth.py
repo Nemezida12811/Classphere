@@ -65,11 +65,11 @@ def logout(_: User = Depends(get_current_user)):
 
 @router.get("/me")
 def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    owned = [l.id for l in db.query(Location.id).filter(Location.admin_id == user.id)]
-    joined = [m.location_id for m in db.query(LocationMember).filter(LocationMember.user_id == user.id)]
-    accessible = list(dict.fromkeys(owned + joined))
+    owned = [pid for (pid,) in db.query(Location.public_id).filter(Location.admin_id == user.id)]
+    joined = [pid for (pid,) in db.query(Location.public_id).join(
+        LocationMember, LocationMember.location_id == Location.id).filter(LocationMember.user_id == user.id)]
     return ok({
         **_user_dict(user),
-        "ownedLocationIds": [str(i) for i in owned],
-        "accessibleLocationIds": [str(i) for i in accessible],
+        "ownedLocationIds": owned,
+        "accessibleLocationIds": list(dict.fromkeys(owned + joined)),
     })

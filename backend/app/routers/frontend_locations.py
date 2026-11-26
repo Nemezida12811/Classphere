@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.db import Device, Location, LocationMember, User, get_db
+from app.db import Location, LocationDevice, LocationMember, User, get_db, new_access_code
 from app.errors import ConflictException, EntityNotFoundException, ForbiddenException, iso, ok
 from app.repositories import SensorReadings
 from app.security import get_current_user
@@ -30,33 +30,50 @@ class DeviceIn(BaseModel):
 def _serialize(db: Session, loc: Location) -> dict:
     members = [m.user_id for m in db.query(LocationMember).filter(LocationMember.location_id == loc.id)]
     user_ids = list(dict.fromkeys(([loc.admin_id] if loc.admin_id else []) + members))
-    devices = [d.id for d in db.query(Device).filter(Device.location_id == loc.id).order_by(Device.created_at)]
+    devices = (db.query(LocationDevice).filter(LocationDevice.location_id == loc.id)
+               .order_by(LocationDevice.created_at, LocationDevice.device_id).all())
     return {
-        "id": str(loc.id),
+        "id": loc.public_id,
         "name": loc.name,
         "adminId": str(loc.admin_id) if loc.admin_id else "",
         "userIds": [str(i) for i in user_ids],
-        "deviceIds": devices,
+        "deviceIds": [d.device_id for d in devices],
+        "devices": [{"deviceId": d.device_id, "name": d.name or "", "hidden": bool(d.hidden)} for d in devices],
         "createdAt": iso(loc.created_at),
     }
 
 
-def _get_location(db: Session, location_id: int) -> Location:
-    loc = db.query(Location).filter(Location.id == location_id).first()
+def _generate_public_id(db: Session) -> str:
+    """Random access code that is not used yet (a clash is practically impossible, but cheap to rule out)."""
+    while True:
+        code = new_access_code()
+        if not db.query(Location.id).filter(Location.public_id == code).first():
+            return code
+
+
+def find_location(db: Session, location_id: str) -> Location | None:
+    """`location_id` is the public id (access code); codes are matched case-insensitively."""
+    code = location_id.strip().upper()
+    return db.query(Location).filter(Location.public_id == code).first() if code else None
+
+
+def _get_location(db: Session, location_id: str) -> Location:
+    loc = find_location(db, location_id)
     if not loc:
         raise EntityNotFoundException("Location not found")
     return loc
 
 
-def _get_admin_location(db: Session, location_id: int, user: User) -> Location:
+def _get_admin_location(db: Session, location_id: str, user: User) -> Location:
     loc = _get_location(db, location_id)
     if loc.admin_id != user.id:
         raise ForbiddenException("Only the location admin can do this")
     return loc
 
 
-def _get_device(db: Session, loc: Location, device_id: str) -> Device:
-    dev = db.query(Device).filter(Device.id == device_id, Device.location_id == loc.id).first()
+def _get_device(db: Session, loc: Location, device_id: str) -> LocationDevice:
+    dev = db.query(LocationDevice).filter(
+        LocationDevice.device_id == device_id, LocationDevice.location_id == loc.id).first()
     if not dev:
         raise EntityNotFoundException("Device not found in this location")
     return dev
@@ -80,21 +97,22 @@ def create_location(body: LocationIn, user: User = Depends(get_current_user), db
         raise ConflictException("Location name must not be empty")
     if db.query(Location).filter(Location.name == name).first():
         raise ConflictException(f"Location '{name}' already exists")
-    loc = Location(name=name, building="Main", floor=1, is_active=True, admin_id=user.id)
+    loc = Location(name=name, building="Main", floor=1, is_active=True, admin_id=user.id,
+                   public_id=_generate_public_id(db))
     db.add(loc)
     db.commit()
     db.refresh(loc)
-    return ok({"id": str(loc.id), "name": loc.name, "adminId": str(user.id)})
+    return ok({"id": loc.public_id, "name": loc.name, "adminId": str(user.id)})
 
 
 @router.get("/{location_id}")
-def get_location(location_id: int, db: Session = Depends(get_db)):
+def get_location(location_id: str, db: Session = Depends(get_db)):
     # Public on purpose: the frontend shows a location to visitors who are not logged in.
     return ok(_serialize(db, _get_location(db, location_id)))
 
 
 @router.patch("/{location_id}")
-def rename_location(location_id: int, body: LocationIn, user: User = Depends(get_current_user),
+def rename_location(location_id: str, body: LocationIn, user: User = Depends(get_current_user),
                     db: Session = Depends(get_db)):
     loc = _get_admin_location(db, location_id, user)
     name = body.name.strip()
@@ -107,10 +125,10 @@ def rename_location(location_id: int, body: LocationIn, user: User = Depends(get
 
 
 @router.delete("/{location_id}")
-def delete_location(location_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def delete_location(location_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     loc = _get_admin_location(db, location_id, user)
     db.query(LocationMember).filter(LocationMember.location_id == loc.id).delete(synchronize_session=False)
-    db.query(Device).filter(Device.location_id == loc.id).delete(synchronize_session=False)
+    db.query(LocationDevice).filter(LocationDevice.location_id == loc.id).delete(synchronize_session=False)
     db.delete(loc)
     db.commit()
     return ok({"message": "Location deleted"})
@@ -118,7 +136,7 @@ def delete_location(location_id: int, user: User = Depends(get_current_user), db
 
 # ---------------- users ----------------
 @router.post("/{location_id}/users")
-def add_user(location_id: int, body: TargetUserIn, user: User = Depends(get_current_user),
+def add_user(location_id: str, body: TargetUserIn, user: User = Depends(get_current_user),
              db: Session = Depends(get_db)):
     """Join a location yourself (the frontend 'join by id' flow) or, as admin, add another user."""
     loc = _get_location(db, location_id)
@@ -138,7 +156,7 @@ def add_user(location_id: int, body: TargetUserIn, user: User = Depends(get_curr
 
 
 @router.delete("/{location_id}/users/{target_user_id}")
-def remove_user(location_id: int, target_user_id: int, user: User = Depends(get_current_user),
+def remove_user(location_id: str, target_user_id: int, user: User = Depends(get_current_user),
                 db: Session = Depends(get_db)):
     loc = _get_location(db, location_id)
     if target_user_id != user.id and loc.admin_id != user.id:
@@ -156,28 +174,24 @@ def remove_user(location_id: int, target_user_id: int, user: User = Depends(get_
 
 # ---------------- devices (rooms) ----------------
 @router.post("/{location_id}/devices", status_code=status.HTTP_201_CREATED)
-def add_device(location_id: int, body: DeviceIn, user: User = Depends(get_current_user),
+def add_device(location_id: str, body: DeviceIn, user: User = Depends(get_current_user),
                db: Session = Depends(get_db)):
     loc = _get_admin_location(db, location_id, user)
     device_id = body.deviceId.strip()
     if not SensorReadings.exists(db, device_id):
         raise EntityNotFoundException("Device not found: no telemetry received from it yet")
-    dev = db.query(Device).filter(Device.id == device_id).first()
-    if dev and dev.location_id is not None:
-        raise ConflictException(
-            "Device is already added to this location" if dev.location_id == loc.id
-            else "Device is already added to another location")
+    # The same device may be placed in several locations, but only once per location.
+    if db.query(LocationDevice).filter(
+            LocationDevice.location_id == loc.id, LocationDevice.device_id == device_id).first():
+        raise ConflictException("Device is already added to this location")
     name = (body.name or "").strip() or None
-    if dev:
-        dev.location_id, dev.name = loc.id, name
-    else:
-        db.add(Device(id=device_id, name=name, location_id=loc.id))
+    db.add(LocationDevice(location_id=loc.id, device_id=device_id, name=name))
     db.commit()
     return ok({"message": "Device added to location"})
 
 
 @router.patch("/{location_id}/devices/{device_id}/hide")
-def hide_device(location_id: int, device_id: str, user: User = Depends(get_current_user),
+def hide_device(location_id: str, device_id: str, user: User = Depends(get_current_user),
                 db: Session = Depends(get_db)):
     dev = _get_device(db, _get_admin_location(db, location_id, user), device_id)
     dev.hidden = True
@@ -186,7 +200,7 @@ def hide_device(location_id: int, device_id: str, user: User = Depends(get_curre
 
 
 @router.patch("/{location_id}/devices/{device_id}/show")
-def show_device(location_id: int, device_id: str, user: User = Depends(get_current_user),
+def show_device(location_id: str, device_id: str, user: User = Depends(get_current_user),
                 db: Session = Depends(get_db)):
     dev = _get_device(db, _get_admin_location(db, location_id, user), device_id)
     dev.hidden = False
@@ -195,8 +209,9 @@ def show_device(location_id: int, device_id: str, user: User = Depends(get_curre
 
 
 @router.delete("/{location_id}/devices/{device_id}")
-def remove_device(location_id: int, device_id: str, user: User = Depends(get_current_user),
+def remove_device(location_id: str, device_id: str, user: User = Depends(get_current_user),
                   db: Session = Depends(get_db)):
+    """Removes the device from this location only; its other locations and its telemetry stay."""
     dev = _get_device(db, _get_admin_location(db, location_id, user), device_id)
     db.delete(dev)
     db.commit()

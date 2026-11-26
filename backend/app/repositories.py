@@ -86,8 +86,8 @@ class LocationRepository:
 
 
 # ==================== SENSOR READINGS / DEVICES ====================
-from datetime import timezone  # noqa: E402
-from app.db import Device, SensorReading  # noqa: E402
+from datetime import datetime, timezone  # noqa: E402
+from app.db import LocationDevice, SensorReading  # noqa: E402
 
 UNIT_DEFAULTS = {"temperature": "°C", "humidity": "%", "gas": "ppm", "light": "lx", "sound": "dB"}
 
@@ -113,7 +113,9 @@ class SensorReadings:
         return db.query(SensorReading.id).filter(SensorReading.device_id == device_id).first() is not None
 
     @staticmethod
-    def find_latest(db: Session, device_id: str) -> Optional[dict]:
+    def find_latest(db: Session, device_id: str, location_id: Optional[int] = None) -> Optional[dict]:
+        """Latest reading of a device. `name`/`hidden` come from its placement in `location_id`;
+        without it they are taken from the placement only when the device is in exactly one location."""
         row = (
             db.query(SensorReading)
             .filter(SensorReading.device_id == device_id)
@@ -122,7 +124,11 @@ class SensorReadings:
         )
         if not row:
             return None
-        device = db.query(Device).filter(Device.id == device_id).first()
+        placements = db.query(LocationDevice).filter(LocationDevice.device_id == device_id)
+        if location_id is not None:
+            placements = placements.filter(LocationDevice.location_id == location_id)
+        found = placements.limit(2).all()
+        device = found[0] if len(found) == 1 else None
         units = {**UNIT_DEFAULTS, **{k: v for k, v in (row.units or {}).items() if v}}
         return {
             "temperature": row.temperature, "humidity": row.humidity, "gas": row.gas,
@@ -132,16 +138,8 @@ class SensorReadings:
         }
 
     @staticmethod
-    def prune(db: Session, device_id: str, keep: int = 500) -> None:
-        """Keep only the newest `keep` readings of the device (the simulator writes continuously)."""
-        ids = (
-            db.query(SensorReading.id)
-            .filter(SensorReading.device_id == device_id)
-            .order_by(SensorReading.id.desc())
-            .offset(keep).limit(1).first()
-        )
-        if ids:
-            db.query(SensorReading).filter(
-                SensorReading.device_id == device_id, SensorReading.id <= ids[0]
-            ).delete(synchronize_session=False)
-            db.commit()
+    def purge_older_than(db: Session, cutoff: datetime) -> int:
+        """Delete readings older than `cutoff` (naive UTC). Returns the number of deleted rows."""
+        deleted = db.query(SensorReading).filter(SensorReading.timestamp < cutoff).delete(synchronize_session=False)
+        db.commit()
+        return deleted

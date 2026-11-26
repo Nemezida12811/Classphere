@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     SIM_INTERVAL_SECONDS: float = 3.0
     SIM_SPEED: float = 30.0  # 1 real second == SIM_SPEED simulated seconds
 
+    # Measurement history: readings older than this are deleted (checked hourly). 0 = keep forever.
+    HISTORY_RETENTION_DAYS: int = 30
+
     # Optional MQTT (real devices). Empty -> MQTT is disabled.
     mqtt_url: str = ""
     mqtt_client_id: str = "school-env-backend"
