@@ -5,6 +5,7 @@ import BackButton from "../components/BackButton";
 import SmallButton from "../components/SmallButton";
 import RoomBig from "../components/RoomBig";
 import ParameterCard from "../components/ParameterCard";
+import HistoryChart from "../components/HistoryChart";
 import type {User, Room} from "../components/types.tsx";
 import "../components/RoomPage.css";
 import infoIcon from "../assets/info.svg";
@@ -139,6 +140,8 @@ function RoomPage({user, room, advice, onLogout}: RoomPageProps) {
                         />
                     </div>
                 </section>
+
+                <HistoryChart deviceId={room.id}/>
             </main>
 
             <Footer/>
