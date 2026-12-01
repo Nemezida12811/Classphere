@@ -6,21 +6,24 @@ import SmallButton from "../components/SmallButton";
 import RoomBig from "../components/RoomBig";
 import ParameterCard from "../components/ParameterCard";
 import HistoryChart from "../components/HistoryChart";
-import type {User, Room} from "../components/types.tsx";
+import WeatherCard from "../components/WeatherCard";
+import type { User, Room, RecommendationItem, LocationWeather } from "../components/types.tsx";
 import "../components/RoomPage.css";
+import "../components/WeatherCard.css";
 import infoIcon from "../assets/info.svg";
-import {useNavigate} from "react-router-dom";
-import {locationApi} from "../newRestApiService.tsx";
+import { useNavigate } from "react-router-dom";
+import { locationApi } from "../newRestApiService.tsx";
 
 type RoomPageProps = {
     user?: User | null;
     room: Room;
-    advice?: string[];
+    advice?: RecommendationItem[];
+    weather?: LocationWeather | null;
     onLogout: () => void
 };
 
-function RoomPage({user, room, advice, onLogout}: RoomPageProps) {
-    const isAuthor = user && user.id === room.location.adminId ;
+function RoomPage({ user, room, advice, weather, onLogout }: RoomPageProps) {
+    const isAuthor = Boolean(user && user.id === room.location.adminId);
 
     const navigate = useNavigate();
     const metricsList = room.metrics;
@@ -33,11 +36,9 @@ function RoomPage({user, room, advice, onLogout}: RoomPageProps) {
         metricsList.noise
     ].some(val => val === undefined || val === null);
 
-
     const formatValue = (value: number | undefined): string | number => {
         return (value !== undefined && value !== null) ? value : "-";
     };
-
 
     const getDefaultAdvice = () => {
         if (isDataMissing) {
@@ -58,50 +59,67 @@ function RoomPage({user, room, advice, onLogout}: RoomPageProps) {
 
                 alert("Room deleted successfully.");
                 navigate(`/locations/${room.location.id}`);
-            } catch (error: any) {
-                alert(error.message || "Failed to delete room.");
+            } catch (error: unknown) {
+                alert(error instanceof Error ? error.message : "Failed to delete room.");
             }
         }
     };
 
+    const activeWeather = weather ?? room.location.weather ?? null;
+
     return (
         <div className="room-page">
             {user ? <HeaderLogged username={user.username} onLogout={onLogout}
-                                  onLogoClick={() => navigate('/locations')}/> :
+                                  onLogoClick={() => navigate('/locations')} /> :
                 <HeaderUnlogged onLoginClick={() => navigate('/login')}
-                                onLogoClick={() => navigate('/locations')}/>}
+                                onLogoClick={() => navigate('/locations')} />}
 
             <main className="room-content">
                 <BackButton text={room.location.name} transparent
-                            onClick={() => navigate(`/locations/${room.location.id}`)}/>
+                            onClick={() => navigate(`/locations/${room.location.id}`)} />
 
                 <div className="room-header">
                     <h1 className="room-title">{room.name}</h1>
                     {isAuthor && (
                         <div className="actions">
                             <SmallButton text="Edit room" image="pencil"
-                                         onClick={() => navigate(`/locations/${room.location.id}/${room.id}/edit`)}/>
-                            <SmallButton text="Delete room" image="cross" onClick={handleDelete}/>
+                                         onClick={() => navigate(`/locations/${room.location.id}/${room.id}/edit`)} />
+                            <SmallButton text="Delete room" image="cross" onClick={handleDelete} />
                         </div>
                     )}
                 </div>
+
+                <WeatherCard
+                    address={room.location.address}
+                    latitude={room.location.latitude}
+                    longitude={room.location.longitude}
+                    weather={activeWeather}
+                    compact
+                    isOwner={isAuthor}
+                    onConfigure={() => navigate(`/locations/${room.location.id}/edit`)}
+                />
 
                 <div className="comfort-section">
                     <RoomBig comfortIndex={room.metrics?.comfortIndex ?? "-"}
                              isHidden={room.hideRoom}
                              isOwner={isAuthor}
                              locationId={room.location.id}
-                             roomId={room.id}/>
+                             roomId={room.id} />
 
                     <div className="advice-container">
                         <div className="advice-header">
-                            <img src={infoIcon} alt="info"/>
+                            <img src={infoIcon} alt="info" />
                             <h2>How to improve comfort:</h2>
                         </div>
                         <ul className="advice-list">
                             {advice && advice.length > 0 ? (
-                                advice.map((item, index) => (
-                                    <li key={index}>{item}</li>
+                                advice.map((item) => (
+                                    <li key={item.id} className="advice-item">
+                                        <div>{item.message}</div>
+                                        {item.reason && (
+                                            <div className="advice-reason">{item.reason}</div>
+                                        )}
+                                    </li>
                                 ))
                             ) : (
                                 <li>{getDefaultAdvice()}</li>
@@ -141,10 +159,10 @@ function RoomPage({user, room, advice, onLogout}: RoomPageProps) {
                     </div>
                 </section>
 
-                <HistoryChart deviceId={room.id}/>
+                <HistoryChart deviceId={room.id} />
             </main>
 
-            <Footer/>
+            <Footer />
         </div>
     );
 }

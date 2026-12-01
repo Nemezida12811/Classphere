@@ -4,12 +4,39 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from .. import comfort, history
-from ..db import get_db
+from ..db import Location, LocationDevice, get_db
 from ..errors import EntityNotFoundException, iso, ok
 from ..repositories import SensorReadings
+from ..weather import get_weather_for_location
 
 # Public (the frontend may call it without a token). `{device_id}` is the device/room id.
 router = APIRouter(prefix="/api/comfort", tags=["Comfort (frontend API)"])
+
+
+def _location_and_weather_for_device(
+    db: Session,
+    device_id: str,
+    location_id: str | None = None,
+) -> tuple[Location | None, dict | None]:
+    if location_id:
+        from .frontend_locations import find_location
+        loc = find_location(db, location_id)
+        if not loc:
+            raise EntityNotFoundException("Location not found")
+        return loc, get_weather_for_location(db, loc)
+
+    placements = (
+        db.query(LocationDevice)
+        .filter(LocationDevice.device_id == device_id)
+        .limit(2)
+        .all()
+    )
+    if len(placements) != 1:
+        return None, None
+    loc = db.query(Location).filter(Location.id == placements[0].location_id).first()
+    if not loc:
+        return None, None
+    return loc, get_weather_for_location(db, loc)
 
 
 @router.get("/{device_id}")
@@ -25,13 +52,21 @@ def get_comfort_level(device_id: str, db: Session = Depends(get_db)):
 
 
 @router.get("/{device_id}/recommendations")
-def get_recommendations(device_id: str, db: Session = Depends(get_db)):
+def get_recommendations(
+    device_id: str,
+    location_id: str | None = Query(None, alias="locationId",
+                                    description="Location id (access code) whose outdoor weather to attach"),
+    db: Session = Depends(get_db),
+):
     latest = SensorReadings.find_latest(db, device_id)
     if not latest:
         raise EntityNotFoundException("No recommendations found")
+    loc, weather = _location_and_weather_for_device(db, device_id, location_id)
     return ok({
         "audienceId": device_id,
         "recommendations": comfort.generate_tips(latest),
+        "weather": weather,
+        "locationAddress": loc.address if loc else None,
         "generatedAt": iso(datetime.now(timezone.utc)),
     })
 

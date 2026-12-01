@@ -1,4 +1,13 @@
-export const API_BASE_URL = 'http://localhost:3001';
+import type {
+    LocationGeoInput,
+    LocationWeather,
+    PlaceSuggestion,
+    RecommendationItem,
+} from "./components/types.tsx";
+
+export const API_BASE_URL = import.meta.env.DEV
+    ? ''
+    : (import.meta.env.VITE_API_URL || 'http://localhost:3001');
 
 export const API_ENDPOINTS = {
     AUTH: {
@@ -19,11 +28,20 @@ export const API_ENDPOINTS = {
     LOCATIONS: {
         BASE: `${API_BASE_URL}/api/locations`,
         BY_ID: (id: string) => `${API_BASE_URL}/api/locations/${id}`,
+        WEATHER: (id: string, refresh?: boolean) =>
+            `${API_BASE_URL}/api/locations/${id}/weather${refresh ? '?refresh=true' : ''}`,
         USERS: (id: string) => `${API_BASE_URL}/api/locations/${id}/users`,
         REMOVE_USER: (id: string, userId: string) => `${API_BASE_URL}/api/locations/${id}/users/${userId}`,
         DEVICES: (id: string) => `${API_BASE_URL}/api/locations/${id}/devices`,
         REMOVE_DEVICE: (id: string, deviceId: string) => `${API_BASE_URL}/api/locations/${id}/devices/${deviceId}`,
-    }
+    },
+
+    WEATHER: {
+        SEARCH: (query: string, limit = 5) =>
+            `${API_BASE_URL}/api/weather/search?q=${encodeURIComponent(query)}&limit=${limit}`,
+        REVERSE: (lat: number, lon: number) =>
+            `${API_BASE_URL}/api/weather/reverse?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`,
+    },
 };
 
 // === AUTH API ===
@@ -106,21 +124,19 @@ export const comfortApi = {
         }>(API_ENDPOINTS.COMFORT.LEVEL(audienceId), 'GET', undefined, token);
     },
 
-    getRecommendations(audienceId: string, token?: string) {
+    getRecommendations(audienceId: string, token?: string, locationId?: string) {
+        const query = locationId ? `?locationId=${encodeURIComponent(locationId)}` : '';
         return request<{
-            audienceId: number;
-            recommendations: {
-                id: number;
-                priority: 'low' | 'medium' | 'high';
-                type: string;
-                message: string;
-                reason: string;
-            }[];
+            audienceId: string;
+            recommendations: RecommendationItem[];
+            weather?: LocationWeather | null;
+            locationAddress?: string | null;
             generatedAt: string;
-        }>(API_ENDPOINTS.COMFORT.RECOMMENDATIONS(audienceId), 'GET', undefined, token);
+        }>(`${API_ENDPOINTS.COMFORT.RECOMMENDATIONS(audienceId)}${query}`, 'GET', undefined, token);
     },
 
-    getLatestSensors(deviceId: string, token?: string) {
+    getLatestSensors(deviceId: string, token?: string, locationId?: string) {
+        const query = locationId ? `?locationId=${encodeURIComponent(locationId)}` : '';
         return request<{
             deviceId: string;
             name: string;
@@ -140,7 +156,7 @@ export const comfortApi = {
                 };
             };
             timestamp: string;
-        }>(API_ENDPOINTS.COMFORT.SENSORS(deviceId), 'GET', undefined, token);
+        }>(`${API_ENDPOINTS.COMFORT.SENSORS(deviceId)}${query}`, 'GET', undefined, token);
     },
 
     getHistory(deviceId: string, hours: number, points = 200, token?: string) {
@@ -150,49 +166,71 @@ export const comfortApi = {
 };
 
 // === LOCATION API ===
+export type LocationApiRecord = {
+    id: string;
+    name: string;
+    adminId: string;
+    userIds: string[];
+    deviceIds: string[];
+    address?: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
+    timezone?: string | null;
+    weather?: LocationWeather | null;
+    createdAt: string;
+};
+
 export const locationApi = {
-    create(data: { name: string; }, token: string) {
+    create(data: { name: string } & LocationGeoInput, token: string) {
         return request<{
             id: string;
             name: string;
             adminId: string;
+            address?: string | null;
+            latitude?: number | null;
+            longitude?: number | null;
+            timezone?: string | null;
+            weather?: LocationWeather | null;
         }>(API_ENDPOINTS.LOCATIONS.BASE, 'POST', data, token);
     },
 
     list(token: string) {
         return request<{
-            created: {
-                id: string;
-                name: string;
-                adminId: string;
-                userIds: string[];
-                deviceIds: string[];
-                createdAt: string;
-            }[];
-            joined: {
-                id: string;
-                name: string;
-                adminId: string;
-                userIds: string[];
-                deviceIds: string[];
-                createdAt: string;
-            }[];
+            created: LocationApiRecord[];
+            joined: LocationApiRecord[];
         }>(API_ENDPOINTS.LOCATIONS.BASE, 'GET', undefined, token);
     },
 
-    get(id: string, token: string) {
+    get(id: string, token?: string) {
+        return request<LocationApiRecord>(API_ENDPOINTS.LOCATIONS.BY_ID(id), 'GET', undefined, token);
+    },
+
+    update(id: string, data: { name?: string } & LocationGeoInput, token: string) {
         return request<{
-            id: string;
+            message: string;
             name: string;
-            adminId: string;
-            userIds: string[];
-            deviceIds: string[];
-            createdAt: string;
-        }>(API_ENDPOINTS.LOCATIONS.BY_ID(id), 'GET', undefined, token);
+            address?: string | null;
+            latitude?: number | null;
+            longitude?: number | null;
+            timezone?: string | null;
+            weather?: LocationWeather | null;
+        }>(API_ENDPOINTS.LOCATIONS.BY_ID(id), 'PATCH', data, token);
     },
 
     updateName(id: string, name: string, token: string) {
-        return request<{ message: string; name: string }>(API_ENDPOINTS.LOCATIONS.BY_ID(id), 'PATCH', { name }, token);
+        return this.update(id, { name }, token);
+    },
+
+    getWeather(id: string, refresh = false, token?: string) {
+        return request<{
+            locationId: string;
+            address?: string | null;
+            latitude?: number | null;
+            longitude?: number | null;
+            timezone?: string | null;
+            configured: boolean;
+            weather: LocationWeather | null;
+        }>(API_ENDPOINTS.LOCATIONS.WEATHER(id, refresh), 'GET', undefined, token);
     },
 
     delete(id: string, token: string) {
@@ -223,6 +261,27 @@ export const locationApi = {
         return request<{ message: string }>(API_ENDPOINTS.LOCATIONS.REMOVE_DEVICE(id, deviceId), 'DELETE', undefined, token);
     }
 
+};
+
+// === WEATHER API ===
+export const weatherApi = {
+    searchPlaces(query: string, limit = 5, token?: string) {
+        return request<{ results: PlaceSuggestion[] }>(
+            API_ENDPOINTS.WEATHER.SEARCH(query, limit),
+            'GET',
+            undefined,
+            token
+        );
+    },
+
+    reverseGeocode(lat: number, lon: number, token?: string) {
+        return request<PlaceSuggestion>(
+            API_ENDPOINTS.WEATHER.REVERSE(lat, lon),
+            'GET',
+            undefined,
+            token
+        );
+    },
 };
 
 // === HTTP helper ===

@@ -6,16 +6,34 @@ from fastapi import APIRouter, Depends, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.db import Location, LocationDevice, LocationMember, User, get_db, new_access_code
+from app.db import Location, LocationDevice, LocationMember, User, WeatherSnapshot, get_db, new_access_code
 from app.errors import ConflictException, EntityNotFoundException, ForbiddenException, iso, ok
 from app.repositories import SensorReadings
 from app.security import get_current_user
+from app.weather import (
+    get_latest_cached_weather,
+    get_weather_for_location,
+    resolve_location_coordinates,
+    truncate_address,
+)
 
 router = APIRouter(prefix="/api/locations", tags=["Locations (frontend API)"])
 
 
 class LocationIn(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
+    address: Optional[str] = Field(None, max_length=200)
+    latitude: Optional[float] = Field(None, ge=-90, le=90)
+    longitude: Optional[float] = Field(None, ge=-180, le=180)
+    timezone: Optional[str] = Field(None, max_length=64)
+
+
+class LocationUpdateIn(BaseModel):
+    name: Optional[str] = Field(None, min_length=1, max_length=100)
+    address: Optional[str] = Field(None, max_length=200)
+    latitude: Optional[float] = Field(None, ge=-90, le=90)
+    longitude: Optional[float] = Field(None, ge=-180, le=180)
+    timezone: Optional[str] = Field(None, max_length=64)
 
 
 class TargetUserIn(BaseModel):
@@ -27,7 +45,57 @@ class DeviceIn(BaseModel):
     name: Optional[str] = Field(None, max_length=100)
 
 
-def _serialize(db: Session, loc: Location) -> dict:
+def _apply_geo_fields(loc: Location, db: Session, body: LocationIn | LocationUpdateIn, is_update: bool) -> bool:
+    """Apply geographic fields to `loc`. Returns True if coordinates were changed/set."""
+    fields_set = body.model_fields_set if is_update else {"address", "latitude", "longitude", "timezone"}
+    geo_fields = {"address", "latitude", "longitude", "timezone"}
+    if is_update and not (fields_set & geo_fields):
+        return False
+
+    old_coords = (loc.latitude, loc.longitude)
+    address_raw = body.address.strip() if isinstance(body.address, str) else body.address
+    has_coords = body.latitude is not None and body.longitude is not None
+
+    # Explicit clear: address set to empty/null without coordinates
+    if is_update and "address" in fields_set and not address_raw and not has_coords:
+        loc.address = None
+        loc.latitude = None
+        loc.longitude = None
+        loc.timezone = None
+        db.query(WeatherSnapshot).filter(WeatherSnapshot.location_id == loc.id).delete(synchronize_session=False)
+        return False
+
+    if has_coords:
+        loc.address = truncate_address(address_raw) or loc.address
+        loc.latitude = float(body.latitude)
+        loc.longitude = float(body.longitude)
+        if "timezone" in fields_set:
+            loc.timezone = (body.timezone or "").strip() or None
+    elif address_raw:
+        resolved = resolve_location_coordinates(address_raw)
+        if resolved:
+            loc.address = truncate_address(resolved["label"])
+            loc.latitude = resolved["latitude"]
+            loc.longitude = resolved["longitude"]
+            loc.timezone = resolved.get("timezone")
+        else:
+            loc.address = truncate_address(address_raw)
+            loc.latitude = None
+            loc.longitude = None
+            loc.timezone = None
+    else:
+        return False
+
+    new_coords = (loc.latitude, loc.longitude)
+    coords_changed = new_coords != old_coords
+    if coords_changed and "timezone" not in fields_set:
+        loc.timezone = None
+    if coords_changed and loc.id is not None:
+        db.query(WeatherSnapshot).filter(WeatherSnapshot.location_id == loc.id).delete(synchronize_session=False)
+    return loc.latitude is not None and loc.longitude is not None and (coords_changed or not is_update)
+
+
+def _serialize(db: Session, loc: Location, weather: Optional[dict] = None) -> dict:
     members = [m.user_id for m in db.query(LocationMember).filter(LocationMember.location_id == loc.id)]
     user_ids = list(dict.fromkeys(([loc.admin_id] if loc.admin_id else []) + members))
     devices = (db.query(LocationDevice).filter(LocationDevice.location_id == loc.id)
@@ -39,6 +107,11 @@ def _serialize(db: Session, loc: Location) -> dict:
         "userIds": [str(i) for i in user_ids],
         "deviceIds": [d.device_id for d in devices],
         "devices": [{"deviceId": d.device_id, "name": d.name or "", "hidden": bool(d.hidden)} for d in devices],
+        "address": loc.address,
+        "latitude": loc.latitude,
+        "longitude": loc.longitude,
+        "timezone": loc.timezone,
+        "weather": weather,
         "createdAt": iso(loc.created_at),
     }
 
@@ -87,7 +160,10 @@ def list_locations(user: User = Depends(get_current_user), db: Session = Depends
         db.query(Location).filter(Location.id.in_(joined_ids), Location.admin_id != user.id).order_by(Location.id).all()
         if joined_ids else []
     )
-    return ok({"created": [_serialize(db, l) for l in created], "joined": [_serialize(db, l) for l in joined]})
+    return ok({
+        "created": [_serialize(db, l, get_latest_cached_weather(db, l.id)) for l in created],
+        "joined": [_serialize(db, l, get_latest_cached_weather(db, l.id)) for l in joined],
+    })
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -99,34 +175,65 @@ def create_location(body: LocationIn, user: User = Depends(get_current_user), db
         raise ConflictException(f"Location '{name}' already exists")
     loc = Location(name=name, building="Main", floor=1, is_active=True, admin_id=user.id,
                    public_id=_generate_public_id(db))
+    should_fetch = _apply_geo_fields(loc, db, body, is_update=False)
     db.add(loc)
     db.commit()
     db.refresh(loc)
-    return ok({"id": loc.public_id, "name": loc.name, "adminId": str(user.id)})
+    weather = get_weather_for_location(db, loc, force_refresh=True) if should_fetch else None
+    return ok({
+        "id": loc.public_id,
+        "name": loc.name,
+        "adminId": str(user.id),
+        "address": loc.address,
+        "latitude": loc.latitude,
+        "longitude": loc.longitude,
+        "timezone": loc.timezone,
+        "weather": weather,
+    })
 
 
 @router.get("/{location_id}")
 def get_location(location_id: str, db: Session = Depends(get_db)):
     # Public on purpose: the frontend shows a location to visitors who are not logged in.
-    return ok(_serialize(db, _get_location(db, location_id)))
+    loc = _get_location(db, location_id)
+    weather = get_weather_for_location(db, loc)
+    return ok(_serialize(db, loc, weather=weather))
 
 
 @router.patch("/{location_id}")
-def rename_location(location_id: str, body: LocationIn, user: User = Depends(get_current_user),
+def update_location(location_id: str, body: LocationUpdateIn, user: User = Depends(get_current_user),
                     db: Session = Depends(get_db)):
     loc = _get_admin_location(db, location_id, user)
-    name = body.name.strip()
-    clash = db.query(Location).filter(Location.name == name, Location.id != loc.id).first()
-    if clash or not name:
-        raise ConflictException(f"Location '{name}' already exists" if clash else "Location name must not be empty")
-    loc.name = name
+    if "name" in body.model_fields_set and body.name is not None:
+        name = body.name.strip()
+        clash = db.query(Location).filter(Location.name == name, Location.id != loc.id).first()
+        if clash or not name:
+            raise ConflictException(f"Location '{name}' already exists" if clash else "Location name must not be empty")
+        loc.name = name
+
+    should_fetch = _apply_geo_fields(loc, db, body, is_update=True)
     db.commit()
-    return ok({"message": "Location updated", "name": loc.name})
+    db.refresh(loc)
+    weather = (
+        get_weather_for_location(db, loc, force_refresh=True)
+        if should_fetch
+        else get_latest_cached_weather(db, loc.id)
+    )
+    return ok({
+        "message": "Location updated",
+        "name": loc.name,
+        "address": loc.address,
+        "latitude": loc.latitude,
+        "longitude": loc.longitude,
+        "timezone": loc.timezone,
+        "weather": weather,
+    })
 
 
 @router.delete("/{location_id}")
 def delete_location(location_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     loc = _get_admin_location(db, location_id, user)
+    db.query(WeatherSnapshot).filter(WeatherSnapshot.location_id == loc.id).delete(synchronize_session=False)
     db.query(LocationMember).filter(LocationMember.location_id == loc.id).delete(synchronize_session=False)
     db.query(LocationDevice).filter(LocationDevice.location_id == loc.id).delete(synchronize_session=False)
     db.delete(loc)

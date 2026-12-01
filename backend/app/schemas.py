@@ -44,6 +44,10 @@ class LocationBase(BaseModel):
     building: str = Field(default="Main", max_length=50)
     floor: int = Field(default=1)
     description: Optional[str] = None
+    address: Optional[str] = Field(None, max_length=200)
+    latitude: Optional[float] = Field(None, ge=-90, le=90)
+    longitude: Optional[float] = Field(None, ge=-180, le=180)
+    timezone: Optional[str] = Field(None, max_length=64)
 
 
 class LocationCreate(LocationBase):
@@ -55,6 +59,10 @@ class LocationUpdate(BaseModel):
     building: Optional[str] = None
     floor: Optional[int] = None
     description: Optional[str] = None
+    address: Optional[str] = Field(None, max_length=200)
+    latitude: Optional[float] = Field(None, ge=-90, le=90)
+    longitude: Optional[float] = Field(None, ge=-180, le=180)
+    timezone: Optional[str] = Field(None, max_length=64)
     is_active: Optional[bool] = None
 
 
