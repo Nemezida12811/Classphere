@@ -163,6 +163,11 @@ export const comfortApi = {
         const query = new URLSearchParams({hours: String(hours), points: String(points)});
         return request<SensorHistory>(`${API_ENDPOINTS.COMFORT.HISTORY(deviceId)}?${query}`, 'GET', undefined, token);
     },
+
+    getHistory(deviceId: string, hours: number, points = 200, token?: string) {
+        const query = new URLSearchParams({hours: String(hours), points: String(points)});
+        return request<SensorHistory>(`${API_ENDPOINTS.COMFORT.HISTORY(deviceId)}?${query}`, 'GET', undefined, token);
+    },
 };
 
 // === LOCATION API ===
