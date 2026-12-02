@@ -34,7 +34,7 @@ function LocationsPage({user, onLogout}: LocationsPageProps) {
                 const inflateLocation = async (loc: any): Promise<Location> => {
                     const roomPromises = loc.deviceIds.map(async (deviceId: string) => {
                         try {
-                            const sensorData = await comfortApi.getLatestSensors(deviceId, token);
+                            const sensorData = await comfortApi.getLatestSensors(deviceId, token, String(loc.id));
                             const comfortData = await comfortApi.getComfortLevel(deviceId, token);
 
                             return {

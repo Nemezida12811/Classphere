@@ -12,7 +12,9 @@ export const API_ENDPOINTS = {
     COMFORT: {
         LEVEL: (audienceId: string) => `${API_BASE_URL}/api/comfort/${audienceId}`,
         RECOMMENDATIONS: (audienceId: string) => `${API_BASE_URL}/api/comfort/${audienceId}/recommendations`,
-        SENSORS: (deviceId: string) => `${API_BASE_URL}/api/comfort/${deviceId}/sensors`,
+        SENSORS: (deviceId: string, locationId?: string) =>
+            `${API_BASE_URL}/api/comfort/${deviceId}/sensors${locationId ? `?locationId=${encodeURIComponent(locationId)}` : ''}`,
+        HISTORY: (deviceId: string) => `${API_BASE_URL}/api/comfort/${deviceId}/history`,
     },
 
     LOCATIONS: {
@@ -71,6 +73,30 @@ export const authApi = {
     },
 };
 
+// === HISTORY TYPES ===
+export type HistoryMetric = 'temperature' | 'humidity' | 'gas' | 'light' | 'sound' | 'comfortIndex';
+
+export type HistoryPoint = {
+    timestamp: string;
+    temperature: number;
+    humidity: number;
+    gas: number;
+    light: number;
+    sound: number;
+    comfortIndex: number;
+};
+
+export type SensorHistory = {
+    deviceId: string;
+    from: string;
+    to: string;
+    count: number;
+    bucketSeconds: number;
+    units: Record<string, string> | null;
+    stats: Partial<Record<Exclude<HistoryMetric, 'comfortIndex'>, { min: number; max: number; avg: number }>>;
+    points: HistoryPoint[];
+};
+
 // === COMFORT API ===
 export const comfortApi = {
     getComfortLevel(audienceId: string, token?: string) {
@@ -95,7 +121,8 @@ export const comfortApi = {
         }>(API_ENDPOINTS.COMFORT.RECOMMENDATIONS(audienceId), 'GET', undefined, token);
     },
 
-    getLatestSensors(deviceId: string, token?: string) {
+    // locationId: a device can be in several locations; name/hidden are per location
+    getLatestSensors(deviceId: string, token?: string, locationId?: string) {
         return request<{
             deviceId: string;
             name: string;
@@ -115,7 +142,12 @@ export const comfortApi = {
                 };
             };
             timestamp: string;
-        }>(API_ENDPOINTS.COMFORT.SENSORS(deviceId), 'GET', undefined, token);
+        }>(API_ENDPOINTS.COMFORT.SENSORS(deviceId, locationId), 'GET', undefined, token);
+    },
+
+    getHistory(deviceId: string, hours: number, points = 200, token?: string) {
+        const query = new URLSearchParams({hours: String(hours), points: String(points)});
+        return request<SensorHistory>(`${API_ENDPOINTS.COMFORT.HISTORY(deviceId)}?${query}`, 'GET', undefined, token);
     },
 };
 

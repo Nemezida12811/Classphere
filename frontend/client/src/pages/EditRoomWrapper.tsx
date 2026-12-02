@@ -13,7 +13,7 @@ function EditRoomWrapper({ user, onLogout }: any) {
             const token = localStorage.getItem('token') || "";
             if (!locationId || !roomId) return;
             try {
-                const sensorData = await comfortApi.getLatestSensors(roomId, token);
+                const sensorData = await comfortApi.getLatestSensors(roomId, token, locationId);
                 const locData = await locationApi.get(locationId, token);
 
                 setRoom({

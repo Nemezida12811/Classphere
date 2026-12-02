@@ -21,7 +21,7 @@ function RoomWrapper({ user, onLogout }: { user: User | null, onLogout: () => vo
 
                 const [locData, sensorData, comfortData, recData] = await Promise.all([
                     locationApi.get(locationId, token),
-                    comfortApi.getLatestSensors(roomId, token),
+                    comfortApi.getLatestSensors(roomId, token, locationId),
                     comfortApi.getComfortLevel(roomId, token),
                     comfortApi.getRecommendations(roomId, token)
                 ]);

@@ -145,3 +145,8 @@ everything) are deleted by a background task on startup and every hour.
 
 In the frontend this is the chart on the room page: `frontend/client/src/components/HistoryChart.tsx`
 (period 1 h / 24 h / 7 days / 30 days, metric selector, line gaps where the device sent no data).
+
+## Test account
+- Uername: test1234 
+- Email address: test1234@gmail.com
+- Password: 123456789qq

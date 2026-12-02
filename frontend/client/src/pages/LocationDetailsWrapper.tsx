@@ -23,7 +23,7 @@ function LocationDetailsWrapper({ user, onLogout }: { user: User | null, onLogou
 
                 const roomPromises = locData.deviceIds.map(async (deviceId: string) => {
                     try {
-                        const sensorData = await comfortApi.getLatestSensors(deviceId, token);
+                        const sensorData = await comfortApi.getLatestSensors(deviceId, token, locationId);
                         const comfortData = await comfortApi.getComfortLevel(deviceId, token);
 
                         return {
