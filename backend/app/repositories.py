@@ -1,6 +1,6 @@
 from typing import List, Optional
 from sqlalchemy.orm import Session
-from app.db import User, Location
+from app.db import User, Location, WeatherSnapshot
 from app.schemas import UserCreate, LocationCreate, LocationUpdate
 from app.security import get_password_hash
 
@@ -56,6 +56,10 @@ class LocationRepository:
             building=loc_in.building,
             floor=loc_in.floor,
             description=loc_in.description,
+            address=loc_in.address,
+            latitude=loc_in.latitude,
+            longitude=loc_in.longitude,
+            timezone=loc_in.timezone,
             is_active=True,
         )
         self.db.add(db_location)
@@ -80,6 +84,9 @@ class LocationRepository:
         db_location = self.get_by_id(location_id)
         if not db_location:
             return False
+        self.db.query(WeatherSnapshot).filter(
+            WeatherSnapshot.location_id == location_id
+        ).delete(synchronize_session=False)
         self.db.delete(db_location)
         self.db.commit()
         return True

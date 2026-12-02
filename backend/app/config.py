@@ -32,6 +32,15 @@ class Settings(BaseSettings):
     mqtt_url: str = ""
     mqtt_client_id: str = "school-env-backend"
 
+    # Outdoor weather integration (Open-Meteo + OSM exact-address geocoding, no API key required)
+    WEATHER_ENABLED: bool = True
+    WEATHER_CACHE_TTL_SECONDS: int = 900  # reuse cached snapshot for 15 min
+    WEATHER_REFRESH_INTERVAL_SECONDS: int = 900  # periodic background refresh
+    WEATHER_REFRESH_COOLDOWN_SECONDS: int = 60  # minimum gap between manual ?refresh=true calls
+    WEATHER_HTTP_TIMEOUT_SECONDS: float = 5.0
+    WEATHER_SEARCH_RATE_LIMIT_PER_MINUTE: int = 30
+    GEOCODING_USER_AGENT: str = "SmartSchoolEnvironment/1.0 (https://git.kpi.fei.tuke.sk)"
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

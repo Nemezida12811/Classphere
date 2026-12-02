@@ -1,0 +1,370 @@
+/* Outdoor weather card + location picker matching the existing glassmorphism theme */
+.weather-card {
+    position: relative;
+    padding: 20px 28px;
+    margin-bottom: 28px;
+    border-radius: 24px;
+    background: var(--fill-glass, linear-gradient(298deg, rgba(255, 255, 255, 0.10) 12.24%, rgba(153, 153, 153, 0.00) 78.87%));
+    color: #ffffff;
+    overflow: hidden;
+    isolation: isolate;
+    background-clip: padding-box;
+    border: 1px solid transparent;
+}
+
+.weather-card::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 24px;
+    padding: 1.5px;
+    background: var(--stroke-glass);
+    -webkit-mask: linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0) border-box;
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    pointer-events: none;
+}
+
+.weather-card--compact {
+    padding: 16px 24px;
+    margin-bottom: 32px;
+}
+
+.weather-card--empty {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+}
+
+.weather-card-empty-text {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.weather-card-title {
+    font-size: 18px;
+    font-weight: 500;
+}
+
+.weather-card-subtitle {
+    font-size: 14px;
+    opacity: 0.65;
+}
+
+.weather-card-main {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 20px;
+}
+
+.weather-card-primary {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+
+.weather-icon {
+    font-size: 36px;
+    line-height: 1;
+}
+
+.weather-temp-row {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+}
+
+.weather-temp {
+    font-size: 28px;
+    font-weight: 500;
+}
+
+.weather-condition {
+    font-size: 16px;
+    opacity: 0.85;
+}
+
+.weather-location-line {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    font-size: 14px;
+    opacity: 0.65;
+    margin-top: 2px;
+}
+
+.weather-updated::before {
+    content: "•";
+    margin-right: 10px;
+}
+
+.weather-metrics {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 22px;
+}
+
+.weather-metric {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.weather-metric-label {
+    font-size: 12px;
+    opacity: 0.6;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.weather-metric-value {
+    font-size: 17px;
+    font-weight: 400;
+}
+
+.weather-card-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.weather-action-btn {
+    padding: 8px 18px;
+    border-radius: 20px;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    background: rgba(255, 255, 255, 0.08);
+    color: #ffffff;
+    font-size: 14px;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.weather-action-btn:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.18);
+    border-color: rgba(255, 255, 255, 0.7);
+}
+
+.weather-action-btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+/* Location weather badge on overview page */
+.location-weather-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    font-size: 14px;
+    font-weight: 300;
+    color: rgba(255, 255, 255, 0.9);
+}
+
+/* PlacePicker inside create/edit location forms */
+.place-picker {
+    width: 310px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.place-picker-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.place-picker-label {
+    font-size: 13px;
+    opacity: 0.8;
+    text-align: left;
+    padding-left: 6px;
+}
+
+.place-picker-tools {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.place-picker-tool-btn {
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    background: rgba(255, 255, 255, 0.08);
+    color: #ffffff;
+    font-size: 12px;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.place-picker-tool-btn:hover:not(:disabled) {
+    background: rgba(121, 0, 234, 0.45);
+    border-color: rgba(255, 255, 255, 0.65);
+}
+
+.place-picker-tool-btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.place-picker-coords-box {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+.place-picker-coords-input {
+    flex: 1;
+    min-width: 0;
+    font-size: 14px;
+}
+
+.place-picker-apply-btn {
+    padding: 8px 14px;
+    border-radius: 20px;
+    border: 1px solid rgba(255, 255, 255, 0.4);
+    background: rgba(121, 0, 234, 0.55);
+    color: #ffffff;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.place-picker-apply-btn:hover:not(:disabled) {
+    background: rgba(121, 0, 234, 0.8);
+}
+
+.place-picker-error {
+    font-size: 12px;
+    color: #ffb4b4;
+    text-align: left;
+    padding-left: 8px;
+}
+
+.place-picker-input-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.place-picker-input-row .input {
+    width: 100%;
+    box-sizing: border-box;
+    padding-right: 36px;
+}
+
+.place-picker-clear {
+    position: absolute;
+    right: 10px;
+    background: transparent;
+    border: none;
+    color: #444444;
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 2px 6px;
+}
+
+.place-picker-clear:hover {
+    color: #000000;
+}
+
+.place-picker-selected {
+    font-size: 13px;
+    color: #b7f5c8;
+    text-align: left;
+    padding-left: 8px;
+}
+
+.place-picker-hint {
+    font-size: 13px;
+    opacity: 0.7;
+    text-align: left;
+    padding-left: 8px;
+}
+
+.place-picker-list {
+    list-style: none;
+    margin: 2px 0 0;
+    padding: 4px;
+    border-radius: 16px;
+    background: rgba(20, 10, 35, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    max-height: 190px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.place-picker-option {
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    border: none;
+    border-radius: 12px;
+    padding: 8px 12px;
+    color: #ffffff;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.place-picker-option:hover {
+    background: rgba(121, 0, 234, 0.45);
+}
+
+.place-picker-option-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.place-picker-option-name {
+    font-size: 14px;
+    font-weight: 500;
+}
+
+.place-picker-option-tag {
+    font-size: 11px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.12);
+    opacity: 0.85;
+    flex-shrink: 0;
+}
+
+.place-picker-option-label {
+    font-size: 12px;
+    opacity: 0.78;
+}
+
+.place-picker-option-coords {
+    font-size: 12px;
+    opacity: 0.65;
+}
+
+/* Advice details on RoomPage */
+.advice-item {
+    margin-bottom: 10px;
+}
+
+.advice-reason {
+    font-size: 14px;
+    line-height: 1.45;
+    opacity: 0.72;
+    margin-top: 2px;
+}

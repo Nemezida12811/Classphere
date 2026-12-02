@@ -12,14 +12,16 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.config import settings
 from app.db import init_db
 from app.errors import ok
+from app.history import retention_loop
 from app.routers.auth import router as auth_router
 from app.routers.comfort import router as comfort_router
 from app.routers.frontend_auth import router as frontend_auth_router
 from app.routers.frontend_locations import router as frontend_locations_router
 from app.routers.locations import router as locations_router
-from app.history import retention_loop
+from app.routers.weather import router as weather_router
 from app.simulator import simulator
 from app.telemetry import handle_message
+from app.weather import weather_scheduler
 
 log = logging.getLogger("app")
 
@@ -31,6 +33,8 @@ async def lifespan(app: FastAPI):
     retention_task = asyncio.create_task(retention_loop()) if settings.HISTORY_RETENTION_DAYS > 0 else None
     if settings.SIMULATE_DEVICE:
         await simulator.start()  # fake devices, no MQTT broker / hardware needed
+    if settings.WEATHER_ENABLED:
+        await weather_scheduler.start()
     if settings.mqtt_url:  # real devices via MQTT (optional)
         from app.mqtt_client import mqtt_client
         mqtt_client.initialize(asyncio.get_running_loop(), handle_message)
@@ -38,6 +42,7 @@ async def lifespan(app: FastAPI):
     # Shutdown
     if retention_task:
         retention_task.cancel()
+    await weather_scheduler.stop()
     await simulator.stop()
     if settings.mqtt_url:
         from app.mqtt_client import mqtt_client
@@ -47,7 +52,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title=settings.PROJECT_NAME,
     description="Backend API for Smart School Environment system. Covers Authentication, Users, Locations, "
-                "device telemetry and comfort.",
+                "device telemetry, outdoor weather and comfort.",
     version="1.0.0",
     docs_url="/docs",
     redoc_url="/redoc",
@@ -65,7 +70,7 @@ app.add_middleware(
 
 
 # --- error format ---
-# The frontend (/api/auth, /api/locations, /api/comfort) expects {"success": false, "error": "<message>"}.
+# The frontend (/api/auth, /api/locations, /api/comfort, /api/weather) expects {"success": false, "error": "<message>"}.
 # /api/v1/* keeps FastAPI's default {"detail": ...}.
 def _frontend_api(request: Request) -> bool:
     path = request.url.path
@@ -96,6 +101,7 @@ app.include_router(locations_router, prefix=settings.API_V1_PREFIX)
 app.include_router(frontend_auth_router)
 app.include_router(frontend_locations_router)
 app.include_router(comfort_router)
+app.include_router(weather_router)
 
 
 @app.get("/health", tags=["Health"])

@@ -1,7 +1,8 @@
 import "./forms.css";
 import BigButton from "./BigButton";
-import { useEffect, useState } from "react";
-import type { Location } from "./types";
+import PlacePicker from "./PlacePicker.tsx";
+import { useState } from "react";
+import type { Location, LocationGeoInput } from "./types";
 
 type FormEditLocationProps = {
     location: Location;
@@ -9,18 +10,21 @@ type FormEditLocationProps = {
 };
 
 function FormEditLocation({ location, onSave }: FormEditLocationProps) {
-    const [locationName, setLocationName] = useState("");
-
-    useEffect(() => {
-        if (location) {
-            setLocationName(location.name);
-        }
-    }, [location]);
+    const [locationName, setLocationName] = useState(location.name || "");
+    const [geo, setGeo] = useState<LocationGeoInput>({
+        address: location.address || "",
+        latitude: location.latitude ?? null,
+        longitude: location.longitude ?? null,
+        timezone: location.timezone ?? null,
+    });
 
     const handleSubmit = () => {
-
         const updatedLocation: Partial<Location> = {
             name: locationName,
+            address: geo.address?.trim() || "",
+            latitude: geo.latitude ?? null,
+            longitude: geo.longitude ?? null,
+            timezone: geo.timezone ?? null,
         };
 
         console.log("Updated location:", updatedLocation);
@@ -29,8 +33,9 @@ function FormEditLocation({ location, onSave }: FormEditLocationProps) {
 
     return (
         <div className="page">
-            <div className="login-card">
-                <h2 className="title">Rename location</h2>
+            <div className="login-card" style={{ width: 430 }}>
+                <h2 className="title">Location settings</h2>
+                <h3 className="subtitle">Update name and exact school address for weather</h3>
 
                 <input
                     type="text"
@@ -39,6 +44,8 @@ function FormEditLocation({ location, onSave }: FormEditLocationProps) {
                     value={locationName}
                     onChange={(e) => setLocationName(e.target.value)}
                 />
+
+                <PlacePicker value={geo} onChange={setGeo} />
 
                 <BigButton text="Save changes" onClick={handleSubmit} />
             </div>

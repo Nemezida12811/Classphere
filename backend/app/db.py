@@ -1,18 +1,29 @@
 import secrets
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Generator
-from sqlalchemy import create_engine, inspect, text, Column, Integer, String, Boolean, DateTime, Text, Float, ForeignKey, JSON, Index
+from sqlalchemy import create_engine, event, inspect, text, Column, Integer, String, Boolean, DateTime, Text, Float, ForeignKey, JSON, Index
 from sqlalchemy.orm import declarative_base, sessionmaker, Session
 from app.config import settings
 
-# SQLite needs connect_args for multithreading
-connect_args = {"check_same_thread": False} if settings.DATABASE_URL.startswith("sqlite") else {}
+# SQLite needs connect_args for multithreading. `timeout` makes a writer wait for a busy database
+# instead of failing with "database is locked".
+IS_SQLITE = settings.DATABASE_URL.startswith("sqlite")
+connect_args = {"check_same_thread": False, "timeout": 30} if IS_SQLITE else {}
 
 engine = create_engine(
     settings.DATABASE_URL,
     connect_args=connect_args,
     echo=settings.DEBUG
 )
+
+if IS_SQLITE:
+    @event.listens_for(engine, "connect")
+    def _sqlite_pragmas(dbapi_connection, _record):
+        cur = dbapi_connection.cursor()
+        cur.execute("PRAGMA journal_mode=WAL")
+        cur.execute("PRAGMA synchronous=NORMAL")
+        cur.execute("PRAGMA busy_timeout=30000")
+        cur.close()
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
@@ -49,6 +60,10 @@ class Location(Base):
     building = Column(String(50), nullable=False, default="Main")
     floor = Column(Integer, nullable=False, default=1)
     description = Column(Text, nullable=True)
+    address = Column(String(200), nullable=True)  # Exact school/street geographic location for weather
+    latitude = Column(Float, nullable=True)
+    longitude = Column(Float, nullable=True)
+    timezone = Column(String(64), nullable=True)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     # Owner of the location (set by the /api/locations endpoints used by the frontend)
@@ -56,6 +71,30 @@ class Location(Base):
     # Public id / access code shown to users (URLs, "join by id"). The integer `id` stays internal (FKs).
     # New locations get a random code; locations created before this column existed keep str(id).
     public_id = Column(String(16), unique=True, index=True, nullable=False, default=new_access_code)
+
+
+class WeatherSnapshot(Base):
+    """Cached outdoor weather reading fetched for a Location. `fetched_at` is naive UTC."""
+    __tablename__ = "weather_snapshots"
+
+    id = Column(Integer, primary_key=True, index=True)
+    location_id = Column(Integer, ForeignKey("locations.id", ondelete="CASCADE"), nullable=False, index=True)
+    temperature = Column(Float, nullable=False)
+    apparent_temperature = Column(Float, nullable=True)
+    humidity = Column(Float, nullable=False)
+    precipitation = Column(Float, nullable=False, default=0.0)
+    rain = Column(Float, nullable=False, default=0.0)
+    cloud_cover = Column(Float, nullable=False, default=0.0)
+    wind_speed = Column(Float, nullable=False, default=0.0)
+    weather_code = Column(Integer, nullable=False, default=0)
+    condition = Column(String(64), nullable=False, default="Unknown")
+    is_day = Column(Boolean, nullable=False, default=True)
+    fetched_at = Column(
+        DateTime,
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+        index=True,
+    )
 
 
 class LocationMember(Base):
@@ -106,13 +145,14 @@ def get_db() -> Generator[Session, None, None]:
 
 
 def init_db() -> None:
-    """Create database tables if they do not exist."""
+    """Create database tables if they do not exist and upgrade older schemas in place."""
     Base.metadata.create_all(bind=engine)
     # create_all does not add new indexes to tables that already exist (old school_env.db)
     for index in SensorReading.__table__.indexes:
         index.create(bind=engine, checkfirst=True)
     _migrate_legacy_devices()
     _add_location_public_id()
+    _add_location_weather_columns()
 
 
 def _migrate_legacy_devices() -> None:
@@ -139,3 +179,20 @@ def _add_location_public_id() -> None:
         conn.execute(text("UPDATE locations SET public_id = CAST(id AS VARCHAR(16)) WHERE public_id IS NULL"))
     for index in Location.__table__.indexes:
         index.create(bind=engine, checkfirst=True)
+
+
+def _add_location_weather_columns() -> None:
+    """Upgrade older `locations` tables in place with owner/geo columns."""
+    existing_cols = {c["name"] for c in inspect(engine).get_columns("locations")}
+    migrations = {
+        "admin_id": "INTEGER",
+        "address": "VARCHAR(200)",
+        "latitude": "FLOAT",
+        "longitude": "FLOAT",
+        "timezone": "VARCHAR(64)",
+    }
+    missing = [(col, col_type) for col, col_type in migrations.items() if col not in existing_cols]
+    if missing:
+        with engine.begin() as conn:
+            for col, col_type in missing:
+                conn.execute(text(f"ALTER TABLE locations ADD COLUMN {col} {col_type}"))
