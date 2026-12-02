@@ -1,6 +1,7 @@
 import type {Location} from "./types.tsx";
 import RoomSmall from "./RoomSmall.tsx";
 import "./locationSection.css";
+import "./WeatherCard.css";
 import forwardArrow from "../assets/forward_arrow.svg";
 import plusButton from "../assets/plus_button.svg";
 import {Link} from "react-router-dom";
@@ -41,6 +42,12 @@ function LocationSection({title, locations}: LocationSectionProps) {
                                 <Link to={`/locations/${location.id}`} className="location-link">
                                     <h3>{location.name}</h3>
                                 </Link>
+                                {(location.address || location.weather) && (
+                                    <span className="location-weather-pill">
+                                        {location.address ? location.address.split(",")[0] : "Outdoor"}
+                                        {location.weather ? ` · ${location.weather.temperature.toFixed(1)} °C` : ""}
+                                    </span>
+                                )}
                                 {title === "Created locations" && (
                                     <Link to={`/locations/${location.id}/add-room`} className="icon-button" >
                                         <img src={plusButton} alt="plus"/>
@@ -81,6 +88,12 @@ function LocationSection({title, locations}: LocationSectionProps) {
                                 <Link to={`/locations/${location.id}`} className="location-link">
                                     <h3>{location.name}</h3>
                                 </Link>
+                                {(location.address || location.weather) && (
+                                    <span className="location-weather-pill">
+                                        {location.address ? location.address.split(",")[0] : "Outdoor"}
+                                        {location.weather ? ` · ${location.weather.temperature.toFixed(1)} °C` : ""}
+                                    </span>
+                                )}
                                 {title === "Created locations" && (
                                     <Link to={`/locations/${location.id}/add-room`} className="icon-button" >
                                         <img src={plusButton} alt="plus"/>

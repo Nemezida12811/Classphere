@@ -64,7 +64,7 @@ cd frontend/client && npm install && npm run dev
 
 Real devices over MQTT: set `MQTT_URL=mqtt://host:1883` (requires `paho-mqtt`).
 
-Recommendations at `/api/comfort/{id}/recommendations` are rule-based (no OpenAI).
+Recommendations at `/api/comfort/{id}/recommendations` include the location's cached outdoor `weather` and `locationAddress` alongside the existing recommendations (ready for AI prompt integration or UI display). Outdoor weather is fetched from **Open-Meteo** (no API key needed) using exact coordinates resolved via Photon / OpenStreetMap Nominatim, cached in `weather_snapshots` (`WEATHER_CACHE_TTL_SECONDS`, default 15 min), and refreshed in the background (`WEATHER_REFRESH_INTERVAL_SECONDS`).
 
 ---
 
@@ -81,7 +81,9 @@ The backend will be at `http://localhost:3001` (the simulator is enabled in `doc
 
 ### For the frontend (`/api/...`, responses `{"success": true, "data": ...}`, errors `{"success": false, "error": "..."}`)
 - `POST /api/auth/register`, `POST /api/auth/login` (JSON `{email, password}`), `POST /api/auth/logout`, `GET /api/auth/me`
-- `GET|POST /api/locations`, `GET|PATCH|DELETE /api/locations/{id}`
+- `GET|POST /api/locations`, `GET|PATCH|DELETE /api/locations/{id}` (supports `address`, `latitude`, `longitude`, `timezone`, returns `weather`)
+- `GET /api/locations/{id}/weather` (outdoor weather for a location; `?refresh=true` subject to cooldown)
+- `GET /api/weather/search?q=...`, `GET /api/weather/reverse?lat=...&lon=...` (exact school/address search & reverse geocoding; auth + rate-limited)
 - `POST /api/locations/{id}/users`, `DELETE /api/locations/{id}/users/{userId}`
 - `POST /api/locations/{id}/devices`, `PATCH .../devices/{deviceId}/hide|show`, `DELETE .../devices/{deviceId}`
 - `GET /api/comfort/{deviceId}`, `/api/comfort/{deviceId}/recommendations`, `/api/comfort/{deviceId}/sensors`

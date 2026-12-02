@@ -5,7 +5,7 @@ import HeaderLogged from "../components/HeaderLogged";
 import HeaderUnlogged from "../components/HeaderUnlogged";
 import FormLocationLogged from "../components/FormLocationLogged";
 import FormLocationUnlogged from "../components/FormLocationUnlogged";
-import type {User} from "../components/types.tsx";
+import type {LocationGeoInput, User} from "../components/types.tsx";
 import {useNavigate} from "react-router-dom";
 import {locationApi} from "../newRestApiService.tsx";
 
@@ -17,17 +17,28 @@ type NewLocationProps = {
 function NewLocation({user, onLogout}: NewLocationProps) {
     const navigate = useNavigate();
 
-    const handleCreate = async (name: string) => {
+    const handleCreate = async (name: string, geo: LocationGeoInput) => {
         const token = localStorage.getItem('token');
         if (!name.trim() || !user || !token) return;
 
         try {
-            const newLoc = await locationApi.create({ name }, token);
+            const payload: { name: string } & LocationGeoInput = { name };
+            if (geo.address && geo.address.trim()) {
+                payload.address = geo.address.trim();
+            }
+            if (geo.latitude != null && geo.longitude != null) {
+                payload.latitude = geo.latitude;
+                payload.longitude = geo.longitude;
+                if (geo.timezone) {
+                    payload.timezone = geo.timezone;
+                }
+            }
+            const newLoc = await locationApi.create(payload, token);
 
             console.log("Created:", newLoc);
             navigate(`/locations/${newLoc.id}`);
-        } catch (error: any) {
-            alert(error.message || "Failed to create location");
+        } catch (error: unknown) {
+            alert(error instanceof Error ? error.message : "Failed to create location");
         }
     };
 
@@ -39,8 +50,8 @@ function NewLocation({user, onLogout}: NewLocationProps) {
             try {
                 await locationApi.addUser(id, user.id, token);
                 navigate(`/locations/${id}`);
-            } catch (error: any) {
-                alert("Could not join: " + error.message);
+            } catch (error: unknown) {
+                alert("Could not join: " + (error instanceof Error ? error.message : "Unknown error"));
             }
         } else {
             navigate(`/locations/${id}`);

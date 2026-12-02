@@ -25,12 +25,22 @@ function EditLocation({ location, user, onLogout }: EditLocationProps ) {
         }
 
         try {
-            await locationApi.updateName(location.id, updatedData.name, token);
+            await locationApi.update(
+                location.id,
+                {
+                    name: updatedData.name,
+                    address: updatedData.address ?? "",
+                    latitude: updatedData.latitude ?? null,
+                    longitude: updatedData.longitude ?? null,
+                    timezone: updatedData.timezone ?? null,
+                },
+                token
+            );
 
-            alert("Name updated successfully!");
+            alert("Location settings updated successfully!");
             navigate(`/locations/${location.id}`);
-        } catch (error: any) {
-            alert(error.message || "Failed to update location name.");
+        } catch (error: unknown) {
+            alert(error instanceof Error ? error.message : "Failed to update location settings.");
         }
     };
 
@@ -44,6 +54,7 @@ function EditLocation({ location, user, onLogout }: EditLocationProps ) {
             <BackButton text="Back" transparent onClick={() => navigate(-1)} />
 
             <FormEditLocation
+                key={location.id}
                 location={location}
                 onSave={handleSave}
             />

@@ -1,13 +1,14 @@
-import {useState, useMemo} from "react";
+import {useState, useMemo, useEffect} from "react";
 import HeaderLogged from "../components/HeaderLogged";
 import HeaderUnlogged from "../components/HeaderUnlogged";
 import Footer from "../components/Footer";
 import BackButton from "../components/BackButton";
 import RoomMid from "../components/RoomMid";
-import type {User, Location} from "../components/types.tsx";
+import WeatherCard from "../components/WeatherCard";
+import type {User, Location, LocationWeather} from "../components/types.tsx";
 import "../components/locationSection.css";
 import searchIcon from "../assets/search.svg";
-import Select, {components} from "react-select";
+import Select, {components, type DropdownIndicatorProps} from "react-select";
 import arrowIcon from "../assets/arrow.svg";
 import SmallButton from "../components/SmallButton.tsx";
 import {Link, useNavigate} from "react-router-dom";
@@ -26,7 +27,7 @@ const sortOptions = [
     {value: "index-desc", label: "Comfort Index (High-Low)"},
 ];
 
-const DropdownIndicator = (props: any) => {
+const DropdownIndicator = (props: DropdownIndicatorProps<(typeof sortOptions)[number], false>) => {
     const {menuIsOpen} = props.selectProps;
     return (
         <components.DropdownIndicator {...props}>
@@ -44,8 +45,27 @@ function LocationDetailsPage({user, location, onLogout}: LocationDetailsPageProp
     const navigate = useNavigate();
     const [searchTerm, setSearchTerm] = useState("");
     const [sortBy, setSortBy] = useState(sortOptions[0]);
+    const [weather, setWeather] = useState<LocationWeather | null>(location.weather ?? null);
+    const [refreshingWeather, setRefreshingWeather] = useState(false);
 
-    const isOwner = user && user.id === location.adminId;
+    useEffect(() => {
+        setWeather(location.weather ?? null);
+    }, [location.id, location.weather]);
+
+    const isOwner = Boolean(user && user.id === location.adminId);
+
+    const handleRefreshWeather = async () => {
+        try {
+            setRefreshingWeather(true);
+            const token = localStorage.getItem('token') || undefined;
+            const res = await locationApi.getWeather(location.id, true, token);
+            setWeather(res.weather);
+        } catch (err) {
+            console.error("Failed to refresh outdoor weather:", err);
+        } finally {
+            setRefreshingWeather(false);
+        }
+    };
 
     const processedRooms = useMemo(() => {
         if (!location.rooms || location.rooms.length === 0) return [];
@@ -87,8 +107,8 @@ function LocationDetailsPage({user, location, onLogout}: LocationDetailsPageProp
 
                 alert("Location deleted successfully.");
                 navigate('/locations');
-            } catch (error: any) {
-                alert(error.message || "Failed to delete location.");
+            } catch (error: unknown) {
+                alert(error instanceof Error ? error.message : "Failed to delete location.");
             }
         }
     };
@@ -129,13 +149,24 @@ function LocationDetailsPage({user, location, onLogout}: LocationDetailsPageProp
                         <div className="page-header-actions">
                             <SmallButton text="Add room" image="plus"
                                          onClick={() => navigate(`/locations/${location.id}/add-room`)}/>
-                            <SmallButton text="Rename location" image="pencil"
+                            <SmallButton text="Location settings" image="pencil"
                                          onClick={() => navigate(`/locations/${location.id}/edit`)}/>
                             <SmallButton text="Delete location" image="cross" onClick={handleDelete}/>
                         </div>
                     </div>
                 )
                 }
+
+                <WeatherCard
+                    address={location.address}
+                    latitude={location.latitude}
+                    longitude={location.longitude}
+                    weather={weather}
+                    isOwner={isOwner}
+                    refreshing={refreshingWeather}
+                    onRefresh={location.latitude != null ? handleRefreshWeather : undefined}
+                    onConfigure={() => navigate(`/locations/${location.id}/edit`)}
+                />
 
                 <div className="controls-row">
                     <div className="search-container">
