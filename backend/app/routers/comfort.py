@@ -3,7 +3,9 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from .. import comfort, history
+from .. import comfort, history, trends
+from ..config import settings
+from ..llm import advice_service, merge_tips
 from ..db import Location, LocationDevice, get_db
 from ..errors import EntityNotFoundException, iso, ok
 from ..repositories import SensorReadings
@@ -56,19 +58,48 @@ def get_recommendations(
     device_id: str,
     location_id: str | None = Query(None, alias="locationId",
                                     description="Location id (access code) whose outdoor weather to attach"),
+    ai: bool = Query(True, description="Use the local LLM (if LLM_ENABLED); false = rule-based tips only"),
     db: Session = Depends(get_db),
 ):
+    """Comfort tips. With LLM_ENABLED the local model rewrites them using history trends and outdoor weather;
+    `source` says where the tips came from ("ai" / "rules"), `aiStatus` why (ready, cached, pending, error, disabled)."""
     latest = SensorReadings.find_latest(db, device_id)
     if not latest:
         raise EntityNotFoundException("No recommendations found")
     loc, weather = _location_and_weather_for_device(db, device_id, location_id)
+    rule_tips = comfort.generate_tips(latest)
+
+    advice, ai_status = None, "disabled"
+    if settings.LLM_ENABLED and ai:
+        summary = trends.analyze(db, device_id, tz_name=loc.timezone if loc else None)
+        if summary:
+            advice, ai_status = advice_service.get(device_id, summary, rule_tips, weather)
+    recommendations = merge_tips(rule_tips, advice)
     return ok({
         "audienceId": device_id,
-        "recommendations": comfort.generate_tips(latest),
+        "recommendations": recommendations,
+        "source": "ai" if advice and advice.tips else "rules",
+        "aiStatus": ai_status,
+        "aiSummary": advice.summary if advice else None,
         "weather": weather,
         "locationAddress": loc.address if loc else None,
         "generatedAt": iso(datetime.now(timezone.utc)),
     })
+
+
+@router.get("/{device_id}/insights")
+def get_insights(
+    device_id: str,
+    location_id: str | None = Query(None, alias="locationId",
+                                    description="Location id; its time zone is used for hour-of-day patterns"),
+    db: Session = Depends(get_db),
+):
+    """Trend analysis of the last 3 h / 24 h / 7 days: the exact data the LLM receives (no LLM call here)."""
+    loc, _ = _location_and_weather_for_device(db, device_id, location_id)
+    summary = trends.analyze(db, device_id, tz_name=loc.timezone if loc else None)
+    if not summary:
+        raise EntityNotFoundException("No sensor data found")
+    return ok(summary)
 
 
 @router.get("/{device_id}/sensors")

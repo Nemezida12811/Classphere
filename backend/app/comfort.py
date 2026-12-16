@@ -9,6 +9,7 @@ _METRICS = [
     ("light", (300, 1000), 500),
     ("sound", (0, 50), 40),
 ]
+IDEAL_RANGES = {field: rng for field, rng, _ in _METRICS}
 
 _TIPS = {
     ("temperature", "low"): ("Increase the heating or close the windows.", "The room is colder than the comfortable 20–24 °C range."),

@@ -68,6 +68,40 @@ Recommendations at `/api/comfort/{id}/recommendations` include the location's ca
 
 ---
 
+## Local LLM advisor (trend-aware recommendations)
+
+`/api/comfort/{id}/recommendations` can use a **local** language model to turn measurement history into advice
+(e.g. *"CO₂ grows ~150 ppm/h and this room is usually stuffy at 10:00–12:00 — air it during the break before"*).
+Data never leaves your machine. When the model is off, slow or broken, the rule-based tips are returned as before.
+
+How it works:
+1. `app/trends.py` compresses history into a small numeric summary: last 3 h (direction + rate of change),
+   last 24 h (avg/min/max, % of time outside the comfortable range, comfort index), last 7 days (average and the
+   local hours of day when a metric is usually out of range). See it at `GET /api/comfort/{id}/insights`.
+2. `app/llm.py` sends that summary + the rule-based alerts + outdoor weather to the model and asks for JSON
+   (schema-constrained output). The answer is validated; invalid tips are dropped.
+3. High-priority rule alerts the model did not mention are always kept on top (the model cannot hide a CO₂ alarm).
+4. Advice is cached per room for `LLM_CACHE_TTL_SECONDS` and regenerated earlier when the situation changes.
+   A request waits at most `LLM_WAIT_SECONDS`; if the model is slower, rule tips are returned now and AI tips on the next request.
+
+Setup with [Ollama](https://ollama.com):
+```bash
+ollama pull qwen2.5:3b        # ~2 GB, runs on CPU; qwen2.5:1.5b for weak machines, qwen2.5:7b / llama3.1:8b with a GPU
+# .env
+LLM_ENABLED=true
+python -m app
+curl "http://localhost:3001/api/llm/status?check=true"   # reachable + model pulled?
+```
+Docker: `LLM_ENABLED=true docker compose --profile llm up -d` then `docker compose exec ollama ollama pull qwen2.5:3b`.
+
+Any OpenAI-compatible server works too (llama.cpp `llama-server`, LM Studio, vLLM): `LLM_PROVIDER=openai`,
+`LLM_BASE_URL=http://localhost:8080`, `LLM_MODEL=<model name>`.
+
+Response additions (the frontend can ignore them): every tip has `source` (`ai` / `rules`); the response has
+`source`, `aiStatus` (`ready`, `cached`, `pending`, `error`, `disabled`) and `aiSummary`. `?ai=false` forces rule tips.
+
+---
+
 ## Running with Docker Compose
 
 ```bash

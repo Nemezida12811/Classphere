@@ -110,6 +110,16 @@ def healthcheck():
     return {"status": "ok", "service": settings.PROJECT_NAME}
 
 
+@app.get("/api/llm/status", tags=["AI"])
+def llm_status(check: bool = False):
+    """Local LLM advisor configuration; `?check=true` also pings the server and checks that the model is pulled."""
+    from app.llm import advice_service
+    data = advice_service.status()
+    if check and settings.LLM_ENABLED:
+        data["server"] = advice_service.client.ping()
+    return ok(data)
+
+
 @app.get("/api/simulator/devices", tags=["Simulator"])
 def simulator_devices():
     """Ids of simulated devices (copy one into 'Add room' in the UI). Empty unless SIMULATE_DEVICE=true."""

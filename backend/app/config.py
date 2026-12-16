@@ -41,6 +41,22 @@ class Settings(BaseSettings):
     WEATHER_SEARCH_RATE_LIMIT_PER_MINUTE: int = 30
     GEOCODING_USER_AGENT: str = "SmartSchoolEnvironment/1.0 (https://git.kpi.fei.tuke.sk)"
 
+    # Local LLM comfort advisor (app/llm.py). Disabled -> rule-based tips only (previous behaviour).
+    LLM_ENABLED: bool = False
+    LLM_PROVIDER: str = "ollama"  # "ollama" or "openai" (llama.cpp server, LM Studio, vLLM, LocalAI)
+    LLM_BASE_URL: str = "http://localhost:11434"  # Ollama default; llama-server: http://localhost:8080
+    LLM_MODEL: str = "qwen2.5:3b"
+    LLM_API_KEY: str = ""  # only if your OpenAI-compatible server requires one
+    LLM_TEMPERATURE: float = 0.2
+    LLM_CONTEXT_TOKENS: int = 4096
+    LLM_KEEP_ALIVE: str = "30m"  # Ollama: keep the model in RAM between requests
+    LLM_LANGUAGE: str = "English"  # language of generated advice
+    LLM_MAX_TIPS: int = 4
+    LLM_TIMEOUT_SECONDS: float = 120.0  # one generation (CPU inference of a 3B model: ~5-30 s)
+    LLM_WAIT_SECONDS: float = 15.0  # how long /recommendations waits for the model before returning rule tips
+    LLM_CACHE_TTL_SECONDS: int = 600  # reuse advice per room for 10 min (regenerated earlier if situation changes)
+    LLM_RETRY_AFTER_SECONDS: int = 60  # after a failure, don't retry this room for N seconds
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

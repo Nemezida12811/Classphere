@@ -17,6 +17,10 @@ services:
       - ACCESS_TOKEN_EXPIRE_MINUTES=1440
       - DATABASE_URL=postgresql://school_user:school_pass@db:5432/school_db
       - SIMULATE_DEVICE=true
+      # Local LLM advisor: `docker compose --profile llm up` + pull the model (see README)
+      - LLM_ENABLED=${LLM_ENABLED:-false}
+      - LLM_BASE_URL=http://ollama:11434
+      - LLM_MODEL=${LLM_MODEL:-qwen2.5:3b}
     depends_on:
       db:
         condition: service_healthy
@@ -41,5 +45,21 @@ services:
       timeout: 5s
       retries: 5
 
+  ollama:
+    image: ollama/ollama:latest
+    container_name: school_env_ollama
+    profiles: ["llm"]
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_models:/root/.ollama
+    # NVIDIA GPU (optional, needs nvidia-container-toolkit):
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
+
 volumes:
   postgres_data:
+  ollama_models:
