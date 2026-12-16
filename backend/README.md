@@ -92,7 +92,7 @@ LLM_ENABLED=true
 python -m app
 curl "http://localhost:3001/api/llm/status?check=true"   # reachable + model pulled?
 ```
-Docker: `LLM_ENABLED=true docker compose --profile llm up -d` then `docker compose exec ollama ollama pull qwen2.5:3b`.
+Docker: `LLM_ENABLED=true docker compose --profile llm up -d`. The backend downloads the model into the `ollama` container on first start (`LLM_AUTO_PULL=true`); progress in `GET /api/llm/status` (`modelState`).
 
 Any OpenAI-compatible server works too (llama.cpp `llama-server`, LM Studio, vLLM): `LLM_PROVIDER=openai`,
 `LLM_BASE_URL=http://localhost:8080`, `LLM_MODEL=<model name>`.

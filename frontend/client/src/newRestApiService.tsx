@@ -5,9 +5,11 @@ import type {
     RecommendationItem,
 } from "./components/types.tsx";
 
+// '' = same origin: in dev the Vite proxy and in production nginx (Dockerfile) forward /api to the backend.
+// Set VITE_API_URL at build time only when the API lives on a different host.
 export const API_BASE_URL = import.meta.env.DEV
     ? ''
-    : (import.meta.env.VITE_API_URL || 'http://localhost:3001');
+    : (import.meta.env.VITE_API_URL ?? '');
 
 export const API_ENDPOINTS = {
     AUTH: {

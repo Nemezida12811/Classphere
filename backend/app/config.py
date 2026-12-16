@@ -56,6 +56,8 @@ class Settings(BaseSettings):
     LLM_WAIT_SECONDS: float = 15.0  # how long /recommendations waits for the model before returning rule tips
     LLM_CACHE_TTL_SECONDS: int = 600  # reuse advice per room for 10 min (regenerated earlier if situation changes)
     LLM_RETRY_AFTER_SECONDS: int = 60  # after a failure, don't retry this room for N seconds
+    LLM_AUTO_PULL: bool = True  # Ollama: download LLM_MODEL at startup if it is missing (no manual `ollama pull`)
+    LLM_PULL_TIMEOUT_SECONDS: float = 1800.0
 
     model_config = SettingsConfigDict(
         env_file=".env",

@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -35,6 +36,9 @@ async def lifespan(app: FastAPI):
         await simulator.start()  # fake devices, no MQTT broker / hardware needed
     if settings.WEATHER_ENABLED:
         await weather_scheduler.start()
+    if settings.LLM_ENABLED:  # wait for the LLM server and download the model if needed (non-blocking)
+        from app.llm import advice_service
+        threading.Thread(target=advice_service.ensure_model, name="llm-model", daemon=True).start()
     if settings.mqtt_url:  # real devices via MQTT (optional)
         from app.mqtt_client import mqtt_client
         mqtt_client.initialize(asyncio.get_running_loop(), handle_message)

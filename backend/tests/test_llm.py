@@ -257,3 +257,34 @@ def test_trends_fresh_device(env):
     with factory() as db:
         gas = trends.analyze(db, "fresh", now=NOW)["metrics"]["gas"]
     assert gas["trend3h"] == "rising" and 250 < gas["changePerHour"] < 350  # 5 ppm/min = 300 ppm/h
+
+
+def test_ensure_model_pulls_missing_model(monkeypatch):
+    monkeypatch.setattr(settings, "LLM_PROVIDER", "ollama")
+    monkeypatch.setattr(settings, "LLM_AUTO_PULL", True)
+    state = {"tags_calls": 0, "pulled": False}
+
+    def handler(req: httpx.Request):
+        if req.url.path == "/api/tags":
+            state["tags_calls"] += 1
+            if state["tags_calls"] == 1:
+                raise httpx.ConnectError("not up yet")
+            return httpx.Response(200, json={"models": []})
+        if req.url.path == "/api/pull":
+            assert json.loads(req.content) == {"model": settings.LLM_MODEL, "stream": False}
+            state["pulled"] = True
+            return httpx.Response(200, json={"status": "success"})
+        return httpx.Response(404)
+
+    svc = llm.AdviceService(llm.LlmClient(transport=httpx.MockTransport(handler)))
+    assert svc.ensure_model(attempts=3, delay=0, sleep=lambda s: None) is True
+    assert state["pulled"] and svc.status()["modelState"] == "ready"
+
+
+def test_ensure_model_server_never_up(monkeypatch):
+    def handler(req):
+        raise httpx.ConnectError("down")
+
+    svc = llm.AdviceService(llm.LlmClient(transport=httpx.MockTransport(handler)))
+    assert svc.ensure_model(attempts=2, delay=0, sleep=lambda s: None) is False
+    assert svc.status()["modelState"] == "waiting_for_server"

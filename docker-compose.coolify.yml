@@ -1,0 +1,97 @@
+# Production stack for Coolify (KPI Student Docker PaaS) or any Docker host.
+#
+#   frontend  nginx: built React app + proxy /api -> backend   <- the ONLY service with a domain (port 80)
+#   backend   FastAPI (port 3001, internal)
+#   db        PostgreSQL (internal, named volume)
+#   ollama    local LLM server (internal, named volume; model is downloaded by the backend on first start)
+#
+# No host ports are published (the worker's Traefik/HAProxy routes the domain to `frontend`).
+# Secrets come from Coolify -> Environment Variables, never from git. See DEPLOY.md.
+#
+# Local test of the production setup:
+#   SECRET_KEY=dev POSTGRES_PASSWORD=dev docker compose -f docker-compose.coolify.yml up --build
+#   (then add `ports: ["8080:80"]` to frontend temporarily, or use `docker compose port`)
+
+services:
+  frontend:
+    build:
+      context: ./frontend/client
+      args:
+        VITE_API_URL: ""          # same origin: nginx proxies /api
+    environment:
+      BACKEND_URL: http://backend:3001
+    expose:
+      - "80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+    expose:
+      - "3001"
+    environment:
+      PROJECT_NAME: Smart School Environment API
+      DEBUG: "false"              # true would log every SQL statement
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in Coolify environment variables}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-school_user}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-school_db}
+      SIMULATE_DEVICE: ${SIMULATE_DEVICE:-true}      # demo data without hardware; false for real devices
+      HISTORY_RETENTION_DAYS: ${HISTORY_RETENTION_DAYS:-30}
+      MQTT_URL: ${MQTT_URL:-}
+      WEATHER_ENABLED: ${WEATHER_ENABLED:-true}
+      # local LLM advisor
+      LLM_ENABLED: ${LLM_ENABLED:-true}
+      LLM_PROVIDER: ollama
+      LLM_BASE_URL: http://ollama:11434
+      LLM_MODEL: ${LLM_MODEL:-qwen2.5:1.5b}          # small enough for a shared CPU worker; qwen2.5:3b = better advice
+      LLM_AUTO_PULL: "true"                          # backend downloads the model into the ollama volume on first start
+      LLM_WAIT_SECONDS: ${LLM_WAIT_SECONDS:-15}
+      LLM_LANGUAGE: ${LLM_LANGUAGE:-English}
+    depends_on:
+      db:
+        condition: service_healthy
+      ollama:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3001/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-school_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-school_db}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    environment:
+      OLLAMA_KEEP_ALIVE: 30m        # unload the model from RAM after 30 min without requests
+      OLLAMA_NUM_PARALLEL: "1"      # shared CPU worker: one generation at a time
+      OLLAMA_MAX_LOADED_MODELS: "1"
+    volumes:
+      - ollama_models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  ollama_models:

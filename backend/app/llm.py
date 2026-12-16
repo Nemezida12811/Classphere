@@ -205,6 +205,14 @@ class LlmClient:
             raise LlmError(f"openai-compatible HTTP {r.status_code}: {r.text[:200]}")
         return r.json()["choices"][0]["message"]["content"]
 
+    def pull(self) -> None:
+        """Ollama: download LLM_MODEL (blocking until done)."""
+        with self._client() as c:
+            r = c.post("/api/pull", json={"model": settings.LLM_MODEL, "stream": False},
+                       timeout=settings.LLM_PULL_TIMEOUT_SECONDS)
+        if r.status_code != 200 or r.json().get("status") != "success":
+            raise LlmError(f"ollama pull HTTP {r.status_code}: {r.text[:200]}")
+
     def ping(self) -> dict:
         """Is the server reachable and is the model available?"""
         try:
@@ -234,6 +242,7 @@ class AdviceService:
         self._errors: dict[str, tuple[float, str]] = {}            # key -> (retry_after, message)
         self.last_error: str | None = None
         self.last_latency: float | None = None
+        self.model_state = "unknown"  # unknown | waiting_for_server | pulling | ready | pull_failed | not_managed
 
     @staticmethod
     def fingerprint(trends: dict, rule_tips: list[dict]) -> str:
@@ -303,8 +312,40 @@ class AdviceService:
             "cachedDevices": len(self._cache),
             "inFlight": len(self._inflight),
             "lastLatencySeconds": round(self.last_latency, 2) if self.last_latency else None,
+            "modelState": self.model_state,
             "lastError": self.last_error,
         }
+
+    def ensure_model(self, attempts: int = 60, delay: float = 10.0, sleep=time.sleep) -> bool:
+        """Startup helper: wait for the LLM server, then (Ollama + LLM_AUTO_PULL) download the model if missing."""
+        for _ in range(attempts):
+            info = self.client.ping()
+            if info["reachable"]:
+                break
+            self.model_state = "waiting_for_server"
+            sleep(delay)
+        else:
+            log.warning("LLM server %s not reachable; AI advice falls back to rules", settings.LLM_BASE_URL)
+            return False
+        if info["modelAvailable"]:
+            self.model_state = "ready"
+            return True
+        if settings.LLM_PROVIDER != "ollama" or not settings.LLM_AUTO_PULL:
+            self.model_state = "not_managed"
+            log.warning("model %s not found on %s", settings.LLM_MODEL, settings.LLM_BASE_URL)
+            return False
+        self.model_state = "pulling"
+        log.info("⬇️  pulling LLM model %s (first start, may take several minutes)…", settings.LLM_MODEL)
+        try:
+            self.client.pull()
+        except Exception as e:  # noqa: BLE001
+            self.model_state = "pull_failed"
+            self.last_error = f"model pull failed: {e}"
+            log.error("pulling %s failed: %s", settings.LLM_MODEL, e)
+            return False
+        self.model_state = "ready"
+        log.info("✅ LLM model %s ready", settings.LLM_MODEL)
+        return True
 
 
 advice_service = AdviceService()

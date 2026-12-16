@@ -16,3 +16,9 @@ venv/
 .idea
 .vscode
 tests/
+*.db-shm
+*.db-wal
+.sim_state/
+testbench/
+.env.*
+!.env.example
